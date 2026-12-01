@@ -441,6 +441,30 @@ in
         default = "qcow2";
       };
     };
+    threads = {
+      enable = mkOption {
+        type = types.bool;
+        default = false;
+        description = ''
+          Whether each T3 Code thread in an Ubuntu workspace whose owner has
+          `sudo` runs in a root of its own: an overlay of `threads.base` on
+          the guest's disk, with the guest's homes, store and /tmp, so
+          threads install packages, even conflicting ones, apart. The VM is
+          still the boundary: a thread is no sandbox. Takes effect when a
+          workspace next starts.
+        '';
+      };
+      base = mkOption {
+        type = types.package;
+        default = pkgs.callPackage ../../../packages/thread-base.nix { };
+        defaultText = lib.literalMD "an Ubuntu 24.04 with apt, sudo, git, curl, build-essential and python3";
+        description = ''
+          The squashfs a new thread's root starts from, read-only: an
+          Ubuntu that starts no service. A thread keeps the one it started
+          with, in the guest; new ones start from this.
+        '';
+      };
+    };
     environment = mkOption {
       type = types.attrsOf types.str;
       default = { };

@@ -148,32 +148,47 @@ rec {
   # The ports of some apps, each once: those with an address.
   portsOf = ids: lib.filter (p: p != null) (map (id: fleet.apps.${id}.port) ids);
 
+  # T3 threads in roots of their own, in Ubuntu guests: wb-thread-exec,
+  # which the guest finds at config/app/threads, and the sudo rule that
+  # lets the owner run any of the store's as root.
+  threadExec = pkgs.callPackage ../../../packages/wb-thread-exec { inherit (fleet.threads) base; };
+  threadExecRule = "/nix/store/*-wb-thread-exec/bin/wb-thread-exec";
+  threads = pkgs.runCommand "workbench-threads" { } ''
+    mkdir -p $out/bin
+    ln -s ${lib.getExe threadExec} $out/bin/wb-thread-exec
+  '';
+
   # A workspace's packages, those of its apps among them: what the guest
   # finds at config/app. Its `bin/workspace-agent` starts the agent at
   # config/agent, so the bundle stays the same when only workbench is
   # newer. Guests set up before apps were apps run its `bin/serve` as the
   # owner; it only waits, as the agent runs the apps now.
   packagesOf =
-    name: extraPackages: apps:
+    name: extraPackages: apps: withThreads:
     let
       sw = pkgs.buildEnv {
         name = "workbench-${name}-sw";
         paths = fleet.extraPackages ++ extraPackages ++ lib.concatMap (id: fleet.apps.${id}.packages) apps;
       };
     in
-    pkgs.runCommand "workbench-${name}-packages" { } ''
-      mkdir -p $out/bin
-      ln -s ${sw} $out/sw
-      cat > $out/bin/workspace-agent <<EOF
-      #!${pkgs.runtimeShell}
-      exec /run/workspace/config/agent/bin/workspace-agent
-      EOF
-      cat > $out/bin/serve <<EOF
-      #!${pkgs.runtimeShell}
-      exec ${pkgs.coreutils}/bin/sleep infinity
-      EOF
-      chmod +x $out/bin/workspace-agent $out/bin/serve
-    '';
+    pkgs.runCommand "workbench-${name}-packages" { } (
+      ''
+        mkdir -p $out/bin
+        ln -s ${sw} $out/sw
+        cat > $out/bin/workspace-agent <<EOF
+        #!${pkgs.runtimeShell}
+        exec /run/workspace/config/agent/bin/workspace-agent
+        EOF
+        cat > $out/bin/serve <<EOF
+        #!${pkgs.runtimeShell}
+        exec ${pkgs.coreutils}/bin/sleep infinity
+        EOF
+        chmod +x $out/bin/workspace-agent $out/bin/serve
+      ''
+      + lib.optionalString (fleet.threads.enable && withThreads) ''
+        ln -s ${threads} $out/threads
+      ''
+    );
 
   # The agent, the same for every workspace: what the guest finds at
   # config/agent.
@@ -226,6 +241,7 @@ rec {
     name: ws:
     let
       shares = "nix-store.mount run-workspace-config.mount run-workspace-secrets.mount";
+      threaded = fleet.threads.enable && ws.sudo;
     in
     "#cloud-config\n"
     + builtins.toJSON {
@@ -306,6 +322,23 @@ rec {
             [Install]
             WantedBy=multi-user.target
           '';
+        }
+      ]
+      # The owner runs wb-thread-exec as root, with the descriptor that
+      # carries their environment, and in their own terminal. The owner
+      # can't read sudoers.d: the other file tells wb-thread-exec.
+      ++ lib.optionals threaded [
+        {
+          path = "/etc/sudoers.d/workbench-threads";
+          permissions = "0440";
+          content = ''
+            Defaults!${threadExecRule} closefrom_override, !use_pty
+            ${ws.owner} ALL=(root) NOPASSWD: ${threadExecRule}
+          '';
+        }
+        {
+          path = "/etc/wb/threads";
+          content = "T3 threads run in roots of their own, through wb-thread-exec.\n";
         }
       ];
       runcmd = [
@@ -392,7 +425,7 @@ rec {
     name: ws:
     let
       gateway = "${subnet}.1";
-      packages = packagesOf name ws.extraPackages ws.apps;
+      packages = packagesOf name ws.extraPackages ws.apps (ws.os == "ubuntu" && ws.sudo);
       closure = pkgs.closureInfo {
         rootPaths = [
           packages
@@ -494,7 +527,7 @@ rec {
       limits,
     }:
     let
-      packages = packagesOf "self-service" [ ] appIds;
+      packages = packagesOf "self-service" [ ] appIds true;
       closure = pkgs.closureInfo {
         rootPaths = [
           packages

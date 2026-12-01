@@ -646,7 +646,9 @@ runtimes; `checks.multi-node` boots a front and two nodes over
 WireGuard, makes a workspace and moves it between them, and has a client
 use the web UI across them: an app and the SSH tunnel to a node's guest,
 an admin's node pick, Close and Move, and a node that doesn't answer.
-Both need nested
+`checks.threads` boots an Ubuntu workspace whose T3 threads have roots of
+their own, and installs packages that conflict in two of them. All three
+need nested
 virtualization on the machine that builds them (`kvm_amd`/`kvm_intel`
 with `nested=1`). `checks.workspaces` runs the default
 app, T3 Code, from t3code-nix, which OSSystems' Garnix builds and caches:
