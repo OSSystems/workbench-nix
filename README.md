@@ -547,6 +547,37 @@ up to its most, so that cap would stop agents long before the VM's own
 limit: the app runs with `T3CODE_AGENT_SLICE_MEMORY_POLICY=host-managed`,
 one of t3code-nix's patches, and the VM's most is the only cap.
 
+#### Each thread its own packages
+
+T3 Code's threads share their guest, and its packages: one thread's
+`libcurl4-openssl-dev` conflicts with another's `libcurl4-gnutls-dev`,
+they wait for each other's apt, and one removes what another uses. With
+`fleet.threads.enable`, each thread of an Ubuntu workspace whose owner has
+`sudo` runs in a root of its own: an overlay, on the guest's disk, of
+`fleet.threads.base`, by default an Ubuntu 24.04 with apt, sudo, git,
+curl, build-essential and python3 that starts no service, with the
+guest's homes, `/tmp`, store and `/dev`. What a thread installs is its
+own; what it writes in the owner's home is everyone's. It keeps packages
+apart, not people: the VM is still the boundary. Threads share the
+guest's network, processes and memory, so T3 Code still finds their
+servers, caps their agents and stops them.
+
+```nix
+services.workbench.fleet.threads.enable = true;
+```
+
+T3 Code's terminals and project scripts run in their thread's root, and
+so do its `claude` and `codex`, which a policy of T3 Code's names: its
+settings say "Managed by workbench". A thread keeps the base it started
+with, in the guest, when the host has a newer one; new threads start from
+the newer. T3 Code says nothing when it deletes a thread: a thread not
+entered for 30 days, nor since the guest booted, loses its root when a
+new thread starts, and a base no thread is on goes too. From a terminal
+in the guest, `T3CODE_THREAD_ID=<thread>
+/run/workspace/config/app/threads/bin/wb-thread-exec bash` opens a
+thread's root. The base is built in a VM, on a machine with the `kvm`
+system feature.
+
 ### Herdr and Herdr app
 
 [herdr](https://herdr.dev) has two runtimes, apps without an address that
