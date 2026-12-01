@@ -82,6 +82,33 @@ configuration says. The agent waits for the owner's account, which a
 NixOS guest makes as it boots. An agent that restarts leaves the units it
 finds.
 
+## Threads
+
+With `fleet.threads.enable`, the config share's `app/threads`, in an Ubuntu
+workspace whose owner has `sudo` and in every workspace made at run time,
+holds:
+
+| Path | What |
+|---|---|
+| `bin/wb-thread-exec` | Runs a command in the root of the T3 thread in `T3CODE_THREAD_ID`; without one, as it is. |
+
+cloud-init writes `/etc/sudoers.d/workbench-threads`, which lets the owner
+run any `/nix/store/*-wb-thread-exec/bin/wb-thread-exec` as root, with
+`closefrom_override` and without `use_pty`, and `/etc/wb/threads`, which
+tells `wb-thread-exec` the guest is set up, as the owner can't read
+sudoers.d. Without it, `wb-thread-exec` runs commands as they are.
+
+The guest keeps the rest. A thread's root is an overlay of its base, with
+`upper` and `work` in `/var/lib/wb/threads/<thread>`, mounted once a boot
+at `/run/wb/threads/<thread>` with the guest's `/dev`, `/proc`, `/sys`,
+`/tmp`, `/home`, `/nix/store`, `/run/user` and `/run/workspace`. Its
+`base` names the store path of the squashfs it started from, whose copy is
+`/var/lib/wb/bases/<name>`, mounted at `/run/wb/bases/<name>`: the store
+has only what the VM booted with. `wb-thread-exec` gives its root half the
+caller's environment on a descriptor, as sudo would drop or rewrite some
+of it, then enters with `chroot` and `setpriv`, back to the caller's uid,
+gid and groups, in their directory, with `WB_THREAD` set to the thread.
+
 ## The agent
 
 The agent listens on vsock port `agentPort`. Only the host reaches it,
