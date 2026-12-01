@@ -148,15 +148,60 @@ rec {
   # The ports of some apps, each once: those with an address.
   portsOf = ids: lib.filter (p: p != null) (map (id: fleet.apps.${id}.port) ids);
 
-  # T3 threads in roots of their own, in Ubuntu guests: wb-thread-exec,
-  # which the guest finds at config/app/threads, and the sudo rule that
-  # lets the owner run any of the store's as root.
+  # T3 threads in roots of their own, which the guest finds at
+  # config/app/threads: wb-thread-exec, the shell and agents T3 Code runs
+  # through it, and the policy that points T3 Code at those agents, which
+  # Ubuntu guests link to. T3 Code's own wrapper puts its codex first on
+  # the PATH; a policy file the host no longer shares is no policy.
   threadExec = pkgs.callPackage ../../../packages/wb-thread-exec { inherit (fleet.threads) base; };
   threadExecRule = "/nix/store/*-wb-thread-exec/bin/wb-thread-exec";
-  threads = pkgs.runCommand "workbench-threads" { } ''
-    mkdir -p $out/bin
-    ln -s ${lib.getExe threadExec} $out/bin/wb-thread-exec
-  '';
+  threadsDir = "/run/workspace/config/app/threads";
+  threads =
+    pkgs.runCommand "workbench-threads"
+      {
+        policy = builtins.toJSON {
+          schemaVersion = 1;
+          organization = "workbench";
+          limits.providers.instances = {
+            claudeAgent = {
+              locked = false;
+              binaryPath = "${placeholder "out"}/bin/wb-claude";
+            };
+            codex = {
+              locked = false;
+              binaryPath = "${placeholder "out"}/bin/wb-codex";
+            };
+          };
+        };
+        passAsFile = [ "policy" ];
+      }
+      ''
+        mkdir -p $out/bin
+        ln -s ${lib.getExe threadExec} $out/bin/wb-thread-exec
+        shim() {
+          printf '#!%s\nexec %s %s "$@"\n' ${pkgs.runtimeShell} ${lib.getExe threadExec} "$2" > $out/bin/$1
+          chmod +x $out/bin/$1
+        }
+        shim wb-claude claude
+        shim wb-codex codex
+        # The owner's shell, as the guest's accounts or the thread's say.
+        cat > $out/bin/wb-shell <<'EOF'
+        #!${pkgs.runtimeShell}
+        shell=/bin/sh
+        while IFS=: read -r _ _ uid _ _ _ login; do
+          if [ "$uid" = "$UID" ]; then
+            shell=$login
+            break
+          fi
+        done </etc/passwd
+        exec ${lib.getExe threadExec} "$shell" "$@"
+        EOF
+        chmod +x $out/bin/wb-shell
+        cp $policyPath $out/t3code-policy.json
+        ${lib.optionalString (fleet.package != null) ''
+          HOME=$TMPDIR ${lib.getExe' fleet.package "t3"} policy check $out/t3code-policy.json >/dev/null
+        ''}
+      '';
 
   # A workspace's packages, those of its apps among them: what the guest
   # finds at config/app. Its `bin/workspace-agent` starts the agent at
@@ -244,125 +289,143 @@ rec {
       threaded = fleet.threads.enable && ws.sudo;
     in
     "#cloud-config\n"
-    + builtins.toJSON {
-      hostname = name;
-      users = [
-        (
+    + builtins.toJSON (
+      {
+        hostname = name;
+        users = [
+          (
+            {
+              name = ws.owner;
+              shell = "/bin/bash";
+              lock_passwd = true;
+              ssh_authorized_keys = ws.sshAuthorizedKeys;
+            }
+            // lib.optionalAttrs ws.sudo { sudo = "ALL=(ALL) NOPASSWD:ALL"; }
+          )
+        ];
+        ssh_pwauth = false;
+        ssh_deletekeys = false;
+        package_update = false;
+        # The agent runs the apps.
+        write_files = [
           {
-            name = ws.owner;
-            shell = "/bin/bash";
-            lock_passwd = true;
-            ssh_authorized_keys = ws.sshAuthorizedKeys;
+            path = "/etc/systemd/system/nix-store.mount";
+            content = mountUnit "store" "/nix/store";
           }
-          // lib.optionalAttrs ws.sudo { sudo = "ALL=(ALL) NOPASSWD:ALL"; }
-        )
-      ];
-      ssh_pwauth = false;
-      ssh_deletekeys = false;
-      package_update = false;
-      # The agent runs the apps.
-      write_files = [
-        {
-          path = "/etc/systemd/system/nix-store.mount";
-          content = mountUnit "store" "/nix/store";
-        }
-        {
-          path = "/etc/systemd/system/run-workspace-config.mount";
-          content = mountUnit "config" "/run/workspace/config";
-        }
-        {
-          path = "/etc/systemd/system/run-workspace-secrets.mount";
-          content = mountUnit "secrets" "/run/workspace/secrets";
-        }
-        {
-          path = "/etc/modules-load.d/workbench.conf";
-          content = "virtiofs\nvirtio_mem\n";
-        }
-        # The front signs a host key for the workspace's address, and the
-        # keys of the person it is for.
-        {
-          path = "/etc/ssh/sshd_config.d/10-workbench.conf";
-          content = ''
-            HostKey /etc/ssh/ssh_host_ed25519_key
-            HostKey /etc/ssh/ssh_host_ecdsa_key
-            HostKey /etc/ssh/ssh_host_rsa_key
-            HostKey /run/workspace/secrets/ssh-host/ssh_host_ed25519_key
-            HostCertificate /run/workspace/secrets/ssh-host/ssh_host_ed25519_key-cert.pub
-            TrustedUserCAKeys /run/workspace/config/ssh/user-ca.pub
-            AuthorizedPrincipalsFile /run/workspace/config/ssh/principals/%u
-          '';
-        }
-        {
-          path = "/etc/profile.d/workbench.sh";
-          content = ''
-            PATH=/run/workspace/config/app/sw/bin:$PATH
-          '';
-        }
-        # Commands over SSH that start no login shell, such as the ones
-        # `herdr --remote` and herdr-core run, find the workspace's tools.
-        {
-          path = "/etc/environment";
-          content = ''
-            PATH="/run/workspace/config/app/sw/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin"
-          '';
-        }
-        {
-          path = "/etc/systemd/system/workspace-agent.service";
-          content = ''
-            [Unit]
-            Description=Workspace agent: memory reports, apps and host requests
-            Requires=${shares}
-            After=${shares}
+          {
+            path = "/etc/systemd/system/run-workspace-config.mount";
+            content = mountUnit "config" "/run/workspace/config";
+          }
+          {
+            path = "/etc/systemd/system/run-workspace-secrets.mount";
+            content = mountUnit "secrets" "/run/workspace/secrets";
+          }
+          {
+            path = "/etc/modules-load.d/workbench.conf";
+            content = "virtiofs\nvirtio_mem\n";
+          }
+          # The front signs a host key for the workspace's address, and the
+          # keys of the person it is for.
+          {
+            path = "/etc/ssh/sshd_config.d/10-workbench.conf";
+            content = ''
+              HostKey /etc/ssh/ssh_host_ed25519_key
+              HostKey /etc/ssh/ssh_host_ecdsa_key
+              HostKey /etc/ssh/ssh_host_rsa_key
+              HostKey /run/workspace/secrets/ssh-host/ssh_host_ed25519_key
+              HostCertificate /run/workspace/secrets/ssh-host/ssh_host_ed25519_key-cert.pub
+              TrustedUserCAKeys /run/workspace/config/ssh/user-ca.pub
+              AuthorizedPrincipalsFile /run/workspace/config/ssh/principals/%u
+            '';
+          }
+          {
+            path = "/etc/profile.d/workbench.sh";
+            content = ''
+              PATH=/run/workspace/config/app/sw/bin:$PATH
+            '';
+          }
+          # Commands over SSH that start no login shell, such as the ones
+          # `herdr --remote` and herdr-core run, find the workspace's tools.
+          {
+            path = "/etc/environment";
+            content = ''
+              PATH="/run/workspace/config/app/sw/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin"
+            '';
+          }
+          {
+            path = "/etc/systemd/system/workspace-agent.service";
+            content = ''
+              [Unit]
+              Description=Workspace agent: memory reports, apps and host requests
+              Requires=${shares}
+              After=${shares}
 
-            [Service]
-            ExecStart=/run/workspace/config/app/bin/workspace-agent
-            Restart=always
-            RestartSec=2
+              [Service]
+              ExecStart=/run/workspace/config/app/bin/workspace-agent
+              Restart=always
+              RestartSec=2
 
-            [Install]
-            WantedBy=multi-user.target
-          '';
-        }
-      ]
-      # The owner runs wb-thread-exec as root, with the descriptor that
-      # carries their environment, and in their own terminal. The owner
-      # can't read sudoers.d: the other file tells wb-thread-exec.
-      ++ lib.optionals threaded [
-        {
-          path = "/etc/sudoers.d/workbench-threads";
-          permissions = "0440";
-          content = ''
-            Defaults!${threadExecRule} closefrom_override, !use_pty
-            ${ws.owner} ALL=(root) NOPASSWD: ${threadExecRule}
-          '';
-        }
-        {
-          path = "/etc/wb/threads";
-          content = "T3 threads run in roots of their own, through wb-thread-exec.\n";
-        }
-      ];
-      runcmd = [
-        # The owner's user manager runs from boot, for the apps.
-        [
-          "loginctl"
-          "enable-linger"
-          ws.owner
+              [Install]
+              WantedBy=multi-user.target
+            '';
+          }
         ]
-        [
-          "systemctl"
-          "daemon-reload"
-        ]
-        [
-          "systemctl"
-          "enable"
-          "--now"
-          "nix-store.mount"
-          "run-workspace-config.mount"
-          "run-workspace-secrets.mount"
-          "workspace-agent.service"
-        ]
-      ];
-    };
+        # The owner runs wb-thread-exec as root, with the descriptor that
+        # carries their environment, and in their own terminal. The owner
+        # can't read sudoers.d: the other file tells wb-thread-exec.
+        ++ lib.optionals threaded [
+          {
+            path = "/etc/sudoers.d/workbench-threads";
+            permissions = "0440";
+            content = ''
+              Defaults!${threadExecRule} closefrom_override, !use_pty
+              ${ws.owner} ALL=(root) NOPASSWD: ${threadExecRule}
+            '';
+          }
+          {
+            path = "/etc/wb/threads";
+            content = "T3 threads run in roots of their own, through wb-thread-exec.\n";
+          }
+        ];
+        runcmd = [
+          # The owner's user manager runs from boot, for the apps.
+          [
+            "loginctl"
+            "enable-linger"
+            ws.owner
+          ]
+          [
+            "systemctl"
+            "daemon-reload"
+          ]
+          [
+            "systemctl"
+            "enable"
+            "--now"
+            "nix-store.mount"
+            "run-workspace-config.mount"
+            "run-workspace-secrets.mount"
+            "workspace-agent.service"
+          ]
+        ];
+      }
+      # At every boot, before the apps: T3 Code reads its policy as it starts.
+      // lib.optionalAttrs threaded {
+        bootcmd = [
+          [
+            "mkdir"
+            "-p"
+            "/etc/t3code"
+          ]
+          [
+            "ln"
+            "-sfn"
+            "${threadsDir}/t3code-policy.json"
+            "/etc/t3code/policy.json"
+          ]
+        ];
+      }
+    );
 
   networkConfig = gateway: ws: {
     version = 2;

@@ -54,6 +54,15 @@ let
     serve = ''
       export T3CODE_HOME=$HOME/.t3
       export T3CODE_AGENT_SLICE_MEMORY_POLICY=host-managed
+    ''
+    # Its terminals and project scripts, in their thread's root.
+    + lib.optionalString fleet.threads.enable ''
+      if [ -e ${wb.threadsDir} ]; then
+        export SHELL=${wb.threadsDir}/bin/wb-shell
+        export T3CODE_TERMINAL_SHELL=$SHELL
+      fi
+    ''
+    + ''
       exec ${t3} serve --host 0.0.0.0 --port "$APP_PORT"
     '';
     openLink = ''

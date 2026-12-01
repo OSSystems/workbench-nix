@@ -1,6 +1,7 @@
 # T3 threads in roots of their own, in an Ubuntu workspace: two threads
 # install packages that conflict, each sees its own across entries and a
-# restart, commands outside a thread run as they are, and old threads go.
+# restart, commands outside a thread run as they are, old threads go, and
+# T3 Code runs its shell and agents through wb-thread-exec.
 {
   pkgs,
   flake,
@@ -174,5 +175,24 @@ pkgs.testers.runNixOSTest {
         # Mounted since the restart.
         guest("sudo test -d /var/lib/wb/threads/b")
         guest(f"sudo test -f /var/lib/wb/bases/{base.split('/')[-1]}")
+
+    with subtest("T3 Code runs its shell and agents in their thread"):
+        pid = guest("systemctl show -P MainPID workspace-app-t3code.service").strip()
+        env = dict(
+            line.split("=", 1)
+            for line in guest(f"sudo cat /proc/{pid}/environ | tr '\\0' '\\n'").splitlines()
+            if "=" in line
+        )
+        assert env["SHELL"] == f"{threads}/wb-shell", env["SHELL"]
+        assert env["T3CODE_TERMINAL_SHELL"] == f"{threads}/wb-shell"
+        policy = guest("T3CODE_HOME=~/.t3 timeout 60 /run/workspace/config/app/sw/bin/t3 policy show")
+        assert "Managed by workbench" in policy, policy
+        assert "loaded this policy" in policy, policy
+        assert "-workbench-threads/bin/wb-codex" in policy, policy
+        assert "-workbench-threads/bin/wb-claude" in policy, policy
+        assert thread("a", f"{threads}/wb-shell -c 'cat /usr/share/wb-probe/which'").strip() == "a"
+        path = shlex.quote(env["PATH"])
+        for agent in ["claude", "codex"]:
+            guest(f"T3CODE_THREAD_ID=a PATH={path} {threads}/wb-{agent} --version")
   '';
 }

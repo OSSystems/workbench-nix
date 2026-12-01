@@ -91,12 +91,18 @@ holds:
 | Path | What |
 |---|---|
 | `bin/wb-thread-exec` | Runs a command in the root of the T3 thread in `T3CODE_THREAD_ID`; without one, as it is. |
+| `bin/wb-shell` | The owner's shell, as `/etc/passwd` says, through `wb-thread-exec`: T3 Code's `SHELL` and `T3CODE_TERMINAL_SHELL`. |
+| `bin/wb-claude`, `bin/wb-codex` | `claude` and `codex`, from the `PATH`, through `wb-thread-exec`. |
+| `t3code-policy.json` | T3 Code's managed policy: those two as its agents' `binaryPath`, unlocked. |
 
 cloud-init writes `/etc/sudoers.d/workbench-threads`, which lets the owner
 run any `/nix/store/*-wb-thread-exec/bin/wb-thread-exec` as root, with
-`closefrom_override` and without `use_pty`, and `/etc/wb/threads`, which
-tells `wb-thread-exec` the guest is set up, as the owner can't read
-sudoers.d. Without it, `wb-thread-exec` runs commands as they are.
+`closefrom_override` and without `use_pty`; `/etc/wb/threads`, which tells
+`wb-thread-exec` the guest is set up, as the owner can't read sudoers.d;
+and, at every boot, a link from `/etc/t3code/policy.json` to
+`app/threads/t3code-policy.json`. A host that no longer shares `threads`
+leaves the link leading nowhere, which T3 Code takes for no policy.
+Without `/etc/wb/threads`, `wb-thread-exec` runs commands as they are.
 
 The guest keeps the rest. A thread's root is an overlay of its base, with
 `upper` and `work` in `/var/lib/wb/threads/<thread>`, mounted once a boot
