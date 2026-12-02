@@ -562,6 +562,10 @@ impl AppState {
     pub async fn snapshot_for(&self, viewer: &Viewer) -> anyhow::Result<Snapshot> {
         let all = self.all().await?;
         let mut snap = Snapshot::of(viewer.clone(), all.into_iter().map(view::row));
+        let clients = &self.backend.fleet().settings.native_clients;
+        for app in snap.rows.iter_mut().flat_map(|r| &mut r.ws.apps) {
+            app.desktop = clients.get(&app.id).and_then(|c| c.desktop.as_ref()).map(|d| d.name.clone());
+        }
         if let Some(limits) = self.limits().await {
             snap.apps.clone_from(&limits.apps);
             snap.memory_gib = Some((limits.min_memory_gib(), limits.max_memory_gib()));
@@ -697,12 +701,33 @@ impl AppState {
                     qr_path(&link).map_err(|e| refuse(&e, axum::http::StatusCode::INTERNAL_SERVER_ERROR))?;
                 Ok(DeviceLink { link, size, qr })
             }
-            Err((kind, detail)) => {
-                status(axum::http::StatusCode::CONFLICT);
-                Err(ServerFnError::new(if detail.is_empty() { kind.to_owned() } else { format!("{kind}: {detail}") }))
-            }
+            Err((kind, detail)) => Err(no_link(kind, &detail)),
         }
     }
+
+    /// The address that opens an app's desktop app, paired with a fresh
+    /// one-time link, for one who may use the workspace.
+    pub async fn desktop_link_action(&self, viewer: &Viewer, name: &str, app: &str) -> Result<String, ServerFnError> {
+        self.find(viewer, name).await?;
+        let Some(clients) = self.backend.fleet().settings.native_clients.get(app).filter(|c| c.desktop.is_some())
+        else {
+            return Err(refuse("the app has no desktop app", axum::http::StatusCode::NOT_FOUND));
+        };
+        match self.link(viewer, name, app).await? {
+            Ok(link) => {
+                no_store();
+                Ok(clients.desktop_link(&link).unwrap_or_default())
+            }
+            Err((kind, detail)) => Err(no_link(kind, &detail)),
+        }
+    }
+}
+
+/// Why no link came back, as a conflict: what the open page names, and
+/// what to show of it.
+fn no_link(kind: &str, detail: &str) -> ServerFnError {
+    status(axum::http::StatusCode::CONFLICT);
+    ServerFnError::new(if detail.is_empty() { kind.to_owned() } else { format!("{kind}: {detail}") })
 }
 
 /// Keeps a response out of every cache.

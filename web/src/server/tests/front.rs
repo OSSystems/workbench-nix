@@ -9,7 +9,7 @@ use axum::body::Bytes;
 use tokio::sync::mpsc;
 use workbench::config::SshCa;
 use workbench::fleet::client::{BoxFuture as NodeFuture, CallError, DiskOut, Node};
-use workbench::fleet::{Endpoint, FrontSelfService, FrontSettings, NativeClients, NodeEntry, VERSION};
+use workbench::fleet::{DesktopApp, Endpoint, FrontSelfService, FrontSettings, NativeClients, NodeEntry, VERSION};
 use workbench_model::GIB;
 use workbench_model::apps::Boot;
 use workbench_model::fleet::{
@@ -267,6 +267,10 @@ pub(super) fn settings(dir: &Path) -> FrontSettings {
                 paths: vec!["/.well-known/t3/environment".into(), "/oauth/token".into()],
                 headers: vec!["authorization".into()],
                 query: vec!["wsTicket".into()],
+                desktop: Some(DesktopApp {
+                    name: "T3 Code desktop".into(),
+                    link: "t3code://pair?pairingUrl=@link@".into(),
+                }),
             },
         )]
         .into(),

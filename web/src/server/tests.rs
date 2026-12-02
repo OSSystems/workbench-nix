@@ -568,6 +568,34 @@ async fn an_apps_own_clients() {
     assert_eq!(code, StatusCode::FORBIDDEN, "one signed on is checked as before");
 }
 
+/// The menu of an app with a sign-in of its own opens it on another
+/// device, here again and in its desktop app, each with a fresh link; the
+/// desktop app's address has the link in it.
+#[tokio::test]
+async fn the_menu_and_the_desktop_app() {
+    let _turn = TURN.lock().await;
+    let s = state(Fake::default());
+    let (_, _, panel) = send(ui(&s), get("/?w=alice", "alice")).await;
+    assert!(panel.contains("Open on another device…") && panel.contains("Open in T3 Code desktop"), "{panel}");
+    assert!(panel.contains("Open with a new link") && !panel.contains("Copy address"), "{panel}");
+    let asked = |user: &str, form: &str| {
+        let mut req = post("/api/desktop-link", user, ORIGIN, form);
+        req.headers_mut().insert(header::ACCEPT, "application/json".parse().unwrap());
+        req
+    };
+    let (code, h, body) = send(ui(&s), asked("alice", "ws=alice&app=t3code")).await;
+    assert_eq!(code, StatusCode::OK, "{body}");
+    assert_eq!(h[header::CACHE_CONTROL], "no-store");
+    assert_eq!(
+        serde_json::from_str::<String>(&body).unwrap(),
+        "t3code://pair?pairingUrl=https%3A%2F%2Falice--t3code.ws.test%2Fpair%23token%3Dt"
+    );
+    let (code, _, _) = send(ui(&s), asked("bob", "ws=alice&app=t3code")).await;
+    assert_eq!(code, StatusCode::FORBIDDEN);
+    let (code, _, _) = send(ui(&s), asked("alice", "ws=alice&app=herdr")).await;
+    assert_eq!(code, StatusCode::NOT_FOUND);
+}
+
 /// A host that lets people make workspaces, its files in a directory of
 /// the test's.
 fn self_serve(made: Vec<Workspace>, outcome: Option<Outcome>) -> (tempfile::TempDir, Fake) {

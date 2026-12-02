@@ -521,7 +521,8 @@ gives the secrets and the host key at every start.
     "t3code": {
       "paths": ["/.well-known/t3/environment", "/oauth/token"],
       "headers": ["authorization"],
-      "query": ["wsTicket"]
+      "query": ["wsTicket"],
+      "desktop": { "name": "T3 Code desktop", "link": "t3code://pair?pairingUrl=@link@" }
     }
   }
 }
@@ -537,7 +538,7 @@ gives the secrets and the host key at every start.
 | `apps`, `defaultApps` | The fleet's apps as the nodes' templates have them, bundles included: what waits for a restart is told from them. |
 | `ssh` | The CAs and the guests' host keys, root's; absent for none. |
 | `selfService` | Absent unless people make workspaces: the limits, the apps offered by id, where their secrets go and the environment files they all have, and the two commands. |
-| `nativeClients` | By app: the requests its own clients, which can't sign on, reach it with. Each an app with a port; empty for none. |
+| `nativeClients` | By app: the requests its own clients, which can't sign on, reach it with, and its desktop app. Each an app with a port; empty for none. |
 
 `/etc/workbench-front/<ws>.json`, for each declared workspace, `0644`:
 

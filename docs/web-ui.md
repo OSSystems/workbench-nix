@@ -358,8 +358,9 @@ memory form in a dialog, its page without JavaScript), Disk on its node,
 its apps and the actions:
 
 - **Apps**: each app's **Open `<app>`**, the first primary (`↵`), and a ⋯
-  menu with **Open on another device…**, **Open with a new link** and
-  **Copy address**. An app that comes with the next restart shows
+  menu, for an app that signs browsers in, with **Open on another
+  device…**, **Open with a new link** and, for one with a desktop app,
+  **Open in `<it>`**. An app that comes with the next restart shows
   "T3 Code · after a restart", disabled. A workspace made at run time has
   **Edit…** there, and without apps a dashed box, "No apps yet", with
   **Add an app…**; one from the Nix configuration says its console is the
@@ -455,6 +456,13 @@ with its QR code and the link to copy: it works once, and whoever has it
 gets in. It needs JavaScript; without, the menu item leads to the open page.
 A phone's browser signs on, and T3 Code's phone app, which can't, reaches
 it as one of its own clients.
+
+**Open in `<desktop>`**, for an app whose `nativeClients.desktop` names its
+desktop app, asks `/api/desktop-link` for a fresh link inside the address
+that opens it, `t3code://pair?pairingUrl=<the link, URL-encoded>` for T3
+Code, and goes there: the browser hands it to the desktop app, which pairs
+with the link and reaches the app as one of its own clients. Without
+JavaScript, the menu item leads to the open page.
 
 The `GET` of `/w/<ws>/open/<app>` is a page with one button. It opens
 nothing, so link previews don't spend links. An app without
@@ -835,6 +843,7 @@ just a page, current when loaded.
 | `POST` | `/api/control` | server function: `ws` and `action` (`start`, `stop`, `restart`); `303` to `/?w=<ws>` from a form |
 | `POST` | `/api/open` | server function: `ws`, `app`; `303` to the app's link |
 | `POST` | `/api/device-link` | server function: `ws`, `app`; the link and its QR code as JSON |
+| `POST` | `/api/desktop-link` | server function: `ws`, `app`; the address that opens the app's desktop app with a fresh link, as JSON |
 | `GET` | `/w/<ws>/apps` | the apps page of a workspace made at run time |
 | `POST` | `/api/apps` | server function: `ws`, `apps[<i>]`, `restart`; `303` to `/?w=<ws>` |
 | `GET` | `/w/<ws>/memory` | the memory page, admins |
