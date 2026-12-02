@@ -523,6 +523,9 @@ comes with its next restart, and the web UI says what waits for it.
 - **`port = null`** makes an app without an address: nginx reaches
   nothing of it, and its panel has **Connect…** instead of **Open**, with
   the steps of its `connect`.
+- **`connect`** on an app with a port is another way to it, over SSH from
+  the owner's computer, such as a desktop app of its own: its ⋯ menu has
+  **Connect from your computer…**, which leads to those steps.
 - **`default = false`** makes an app people opt into: a workspace has it
   when its `apps` names it, and the New workspace form leaves it unticked.
 - **`oneshot = true`** makes `serve` start what the app runs and end, such
@@ -540,6 +543,15 @@ workbench's other AI tools come from, on its PATH. It runs `t3 serve` on
 port 3773. It has no accounts: a browser gets in by following a one-time
 pairing link, made for the owner inside the guest. The module gives it the
 sign-in hook below, around `t3 auth pairing create`.
+
+T3 Code's desktop app reaches it too, over SSH, as Herdr app does: on a
+computer set up on the app's Connect page, an SSH environment with the
+host `<workspace>.<domain>`. The desktop app runs `t3` in the workspace,
+finds the server already there in `~/.t3` and forwards its port, so single
+sign-on, which the desktop app can't do, isn't in the way; the computer's
+credential is. The desktop app and the fleet are best on the same
+t3code-nix: a desktop app of another version downloads its own `t3` into
+the workspace.
 
 T3 Code caps its agents' memory at a share of the RAM the machine has when
 an agent starts. A workspace boots with its boot memory and grows on demand

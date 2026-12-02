@@ -48,6 +48,9 @@ let
     name = lib.mkDefault "T3 Code";
     port = lib.mkDefault 3773;
     packages = [ fleet.package ];
+    # The desktop app reaches it over SSH: it runs `t3` there, finds this
+    # server in `~/.t3` and forwards its port, with no sign-on in the way.
+    connect = [ "In T3 Code on your computer, add an SSH environment with the host `@host@`." ];
     # The node sizes the VM, which grows on demand from its boot memory:
     # caps T3 Code took from the RAM of the moment would stop agents far
     # below the VM's own limit.
@@ -132,81 +135,86 @@ let
     '';
   };
 
-  appModule = {
-    options = {
-      name = mkOption {
-        type = types.str;
-        example = "T3 Code";
-        description = "What people call it.";
-      };
-      port = mkOption {
-        type = types.nullOr types.port;
-        example = 3773;
-        description = ''
-          The port it listens on in the guest, which `serve` gets in
-          `APP_PORT`, and the app is at `<workspace>--<id>.<domain>`. Null
-          for an app without an address, which people reach from a
-          terminal instead.
-        '';
-      };
-      connect = mkOption {
-        type = types.listOf types.str;
-        default = [ "In a terminal: `ssh @host@`" ];
-        example = [ "In a terminal: `herdr --remote @host@`" ];
-        description = ''
-          For an app without a port: how people reach it from a computer
-          set up on its Connect page, one step each, with `@host@` for
-          `<workspace>.<domain>`, `@name@` for the workspace, and commands
-          between backticks, each closed in its step.
-        '';
-      };
-      default = mkOption {
-        type = types.bool;
-        default = true;
-        description = ''
-          Whether workspaces have it unless they say otherwise: the
-          default of `workspaces.<name>.apps`, and what a new workspace
-          made in the web UI starts with. False for an app people opt into.
-        '';
-      };
-      serve = mkOption {
-        type = types.lines;
-        description = ''
-          Shell script run at every boot as the owner, in their home, that
-          serves the app, on `$APP_PORT` if it has a port; systemd restarts
-          it when it ends, unless the app is `oneshot`. It has the
-          workspace's environment and secrets, the workspace's packages on
-          its PATH, the app's address in `APP_URL`, and the owner's user
-          manager, which lingers, at `XDG_RUNTIME_DIR`.
-        '';
-      };
-      oneshot = mkOption {
-        type = types.bool;
-        default = false;
-        description = ''
-          Whether `serve` starts what the app runs and ends, such as user
-          services of the owner's, rather than serving until it is
-          stopped. Its unit stays active once `serve` is done, and is
-          never restarted.
-        '';
-      };
-      openLink = mkOption {
-        type = types.nullOr types.lines;
-        default = null;
-        description = ''
-          Shell script run as the owner that prints one URL on `$APP_URL`,
-          the app's address, that signs a browser in to it, and nothing
-          else. Null for an app without a sign-in of its own: opening it is
-          all it takes.
-        '';
-      };
-      packages = mkOption {
-        type = types.listOf types.package;
-        default = [ ];
-        description = "Packages on the PATH of the workspaces that have the app.";
+  appModule =
+    { config, ... }:
+    {
+      options = {
+        name = mkOption {
+          type = types.str;
+          example = "T3 Code";
+          description = "What people call it.";
+        };
+        port = mkOption {
+          type = types.nullOr types.port;
+          example = 3773;
+          description = ''
+            The port it listens on in the guest, which `serve` gets in
+            `APP_PORT`, and the app is at `<workspace>--<id>.<domain>`. Null
+            for an app without an address, which people reach from a
+            terminal instead.
+          '';
+        };
+        connect = mkOption {
+          type = types.listOf types.str;
+          default = lib.optionals (config.port == null) [ "In a terminal: `ssh @host@`" ];
+          defaultText = lib.literalExpression ''lib.optionals (port == null) [ "In a terminal: `ssh @host@`" ]'';
+          example = [ "In a terminal: `herdr --remote @host@`" ];
+          description = ''
+            How people reach it from a computer set up on its Connect page,
+            over SSH, one step each, with `@host@` for `<workspace>.<domain>`,
+            `@name@` for the workspace, and commands between backticks, each
+            closed in its step. An app without a port is reached only so; one
+            with a port, in a browser, and also so when it has steps, such as
+            a desktop app of its own.
+          '';
+        };
+        default = mkOption {
+          type = types.bool;
+          default = true;
+          description = ''
+            Whether workspaces have it unless they say otherwise: the
+            default of `workspaces.<name>.apps`, and what a new workspace
+            made in the web UI starts with. False for an app people opt into.
+          '';
+        };
+        serve = mkOption {
+          type = types.lines;
+          description = ''
+            Shell script run at every boot as the owner, in their home, that
+            serves the app, on `$APP_PORT` if it has a port; systemd restarts
+            it when it ends, unless the app is `oneshot`. It has the
+            workspace's environment and secrets, the workspace's packages on
+            its PATH, the app's address in `APP_URL`, and the owner's user
+            manager, which lingers, at `XDG_RUNTIME_DIR`.
+          '';
+        };
+        oneshot = mkOption {
+          type = types.bool;
+          default = false;
+          description = ''
+            Whether `serve` starts what the app runs and ends, such as user
+            services of the owner's, rather than serving until it is
+            stopped. Its unit stays active once `serve` is done, and is
+            never restarted.
+          '';
+        };
+        openLink = mkOption {
+          type = types.nullOr types.lines;
+          default = null;
+          description = ''
+            Shell script run as the owner that prints one URL on `$APP_URL`,
+            the app's address, that signs a browser in to it, and nothing
+            else. Null for an app without a sign-in of its own: opening it is
+            all it takes.
+          '';
+        };
+        packages = mkOption {
+          type = types.listOf types.package;
+          default = [ ];
+          description = "Packages on the PATH of the workspaces that have the app.";
+        };
       };
     };
-  };
 
   workspaceModule =
     { name, ... }:

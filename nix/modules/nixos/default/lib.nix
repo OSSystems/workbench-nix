@@ -200,8 +200,12 @@ rec {
   ) fleet.apps;
   appConfig = id: {
     inherit id;
-    inherit (fleet.apps.${id}) name port oneshot;
-    connect = lib.optionals (fleet.apps.${id}.port == null) fleet.apps.${id}.connect;
+    inherit (fleet.apps.${id})
+      name
+      port
+      oneshot
+      connect
+      ;
     bundle = "${appBundles.${id}}";
   };
 
