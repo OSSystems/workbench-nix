@@ -276,9 +276,9 @@ any app; `herdr --remote <ws>.<domain>` attaches to it. Herdr app,
 secrets into the owner's user manager, then runs `hc server start`, which
 starts herdr-core's core as a user service, and its terminals' holders
 after it; herdr-app's Add machine and `hc machine add <ws>.<domain>`
-reach it. Their commands find themselves over SSH: an Ubuntu guest's
-`/etc/environment`, and a NixOS guest's `/etc/set-environment`, which bash
-reads for SSH commands, put the workspace's tools first on the `PATH`.
+reach it. Their commands find themselves over SSH: the guest's
+`/etc/set-environment`, which bash reads for SSH commands, puts the
+workspace's tools first on the `PATH`.
 `herdr update` and `hc update` say that a newer one comes with the
 workspace's host.
 
@@ -310,8 +310,8 @@ Restarting, Stopping and Moving. Admins get a chip for
 **Mine** and an Owner column.
 
 A row has the status dot, the name, a short note (its apps, "T3 Code after
-a restart", "no apps", "booting", "since Nov 3"), the system, the memory and
-one primary action:
+a restart", "no apps", "booting", "since Nov 3"), the memory and one
+primary action:
 
 | State | Primary action |
 |---|---|
@@ -330,7 +330,7 @@ workspace has none.
 
 **The side panel** shows the selected workspace: name, status and since
 when, what waits for a restart, then Owner (admins), Node (admins),
-System, Memory (a meter with a tick at the boot size, and for an admin on
+Memory (a meter with a tick at the boot size, and for an admin on
 a workspace made at run time **Edit…** at its right, which opens the
 memory form in a dialog, its page without JavaScript), Disk on its node,
 its apps and the actions:
@@ -391,8 +391,8 @@ even in what a refusal says, where "Its node, a, doesn't answer" reads
 - **Empty:** "You don't have a workspace yet", what one is, and **New
   workspace** for whoever may create one; that an admin creates it for
   everyone else.
-- **Starting:** "booting"; a NixOS workspace takes longer on its first boot
-  after an update, while it copies the apps onto its disk.
+- **Starting:** "booting"; a workspace takes longer on its first boot after
+  an update, while it copies the apps onto its disk.
 - **Failing:** a notice in the panel: "The VM won't stay up. Its console
   shows why." with **Console** and **Restart…**.
 - **Waiting for a restart:** what the next start changes, as above, with
@@ -469,8 +469,8 @@ for nothing. **Save and restart** then restarts the workspace; **Save**
 leaves the change waiting for the next start, and the panel says so.
 
 Every deploy makes the nodes' configs again from their template, keeping
-what each workspace was given: its system, even one no longer offered,
-and its memory.
+what each workspace was given: the image its disk was made from, and its
+memory.
 
 ### The memory of a workspace (`/w/<ws>/memory`, admins)
 
@@ -550,7 +550,7 @@ skips it. Start removes the file first. `workbench start` and
 
 The VM's serial console in the browser, for the owner and admins: what the
 guest prints while it boots, the `ttyS0` login, and the boot menu of a
-NixOS workspace whose new generation doesn't boot.
+workspace whose new generation doesn't boot.
 
 - A terminal fills the page, under a bar with the workspace, its state,
   **Restart…** and the number of people watching ("2 connected").
@@ -580,7 +580,6 @@ bar and the empty state. A page with one form:
 | Field | Rule |
 |---|---|
 | Name | `<slug>` or `<slug>-<suffix>`, where the slug is the uid with `.` and `_` turned into `-`: `samuel.silva` makes `samuel-silva` or `samuel-silva-data`. It is still a workspace name, a DNS label of at most 28 characters, so a uid with a dot never becomes a host name. |
-| System | the systems `front.selfService.os` allows |
 | SSH keys | pasted, one per line, `<type> <key> [comment]`; the directory has no SSH keys to take |
 | Memory | the most the VM grows to, from the boot size up to `front.selfService.maxMemoryGiB`; where that is `auto`, the largest node's, and `auto` too, which the form starts with |
 | Disk | from 16 GiB up to `front.selfService.maxDiskGiB` |
@@ -620,9 +619,8 @@ front, which, under the registry's lock:
 5. asks the node, `PUT /workspaces/<ws>`, to make it: the VM's user,
    `wb-<ws>`, as a userdb record in `/run/userdb`, since with
    `users.mutableUsers = false` NixOS deletes users added any other way;
-   its tap, as systemd-networkd files in `/run/systemd/network`; for
-   Ubuntu, its cloud-init seed; the config in `<stateDir>/configs/<ws>.json`
-   and the disk;
+   its tap, as systemd-networkd files in `/run/systemd/network`; the
+   config in `<stateDir>/configs/<ws>.json` and the disk;
 6. makes the record whole, and starts it on the node.
 
 `workbench-node-setup.service`, on each node at boot and whenever a deploy
@@ -630,10 +628,7 @@ changes its template, makes each config again from the template: the
 node's paths, the packages and the apps' bundles change, the workspace's
 own settings, its address, its VM user, its apps and the image its disk
 came from don't. An app no longer offered goes, and a config from before
-apps gets every app offered, which was its one. An Ubuntu workspace's
-cloud-init seed is written again when what it says changed, such as the
-nameservers, with an instance id made from it, so the guest sets itself up
-again at its next boot, as a declared one does. A running VM keeps what it
+apps gets every app offered, which was its one. A running VM keeps what it
 booted with, and the panel shows what its restart brings. Then it puts the
 userdb records and network files back from the configs, since `/run` is
 empty at boot, and starts the workspaces not stopped. At every start the
@@ -816,7 +811,7 @@ just a page, current when loaded.
 | `GET` | `/w/<ws>/memory` | the memory page, admins |
 | `POST` | `/api/memory` | server function, admins: `ws`, `memory_gib`, `restart`; `303` to `/?w=<ws>` |
 | `GET` | `/new` | the New workspace page |
-| `POST` | `/api/create` | server function: `name`, `os`, `ssh_keys`, `memory_gib`, `disk_gib`, `apps[<i>]`, and an admin's `node`; `303` to `/?w=<ws>` |
+| `POST` | `/api/create` | server function: `name`, `ssh_keys`, `memory_gib`, `disk_gib`, `apps[<i>]`, and an admin's `node`; `303` to `/?w=<ws>` |
 | `GET` | `/w/<ws>/destroy` | the Destroy page |
 | `POST` | `/api/destroy` | server function: `ws`, `confirm`, the name typed again; `303` to `/` |
 | `POST` | `/api/quota` | server function, admins: `user`, `quota`; `303` to `/host` |
@@ -845,7 +840,6 @@ A workspace as `/api/workspaces` gives it to its owner; an admin gets its
   "name": "alice",
   "owner": "alice",
   "url": "https://alice.ws.example.com",
-  "os": "ubuntu",
   "state": "running",
   "since": "2026-11-16T09:12:00Z",
   "apps": [
@@ -879,7 +873,6 @@ services.workbench.front = {
     enable = true;
     groups = [ "workbench" ];
     quota = 1;
-    os = [ "ubuntu" "nixos" ];
     maxMemoryGiB = 16;
     maxDiskGiB = 128;
     apps = [ "t3code" ];

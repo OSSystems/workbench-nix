@@ -3,8 +3,8 @@
 What the host exchanges with a workspace's guest. The tests in
 `src/launch.rs` and `src/agent.rs` pin it.
 
-- `workspace.json` is read by `nixosModules.guest`, which a NixOS guest
-  keeps at the version its owner last rebuilt with, a few releases behind
+- `workspace.json` is read by `nixosModules.guest`, which a guest keeps
+  at the version its owner last rebuilt with, a few releases behind
   the host perhaps. It changes with care: fields are added, not renamed or
   removed, and readers ignore what they do not know.
 - The agent is the one the host shares at every start, so it is the
@@ -58,7 +58,7 @@ The config share, `/run/workspace/config`, holds besides `workspace.json`:
 | `app` | The workspace's packages: `sw/` on everyone's PATH, `bin/workspace-agent`, which starts `agent/bin/workspace-agent`, and `bin/serve`, which only waits: guests set up before apps run it as the owner. A newer workbench leaves it as it is. |
 | `agent` | The agent: `bin/workspace-agent`. A host from before it was apart shares none, and its `app/bin/workspace-agent` is the agent. |
 | `apps/<id>` | An app's bundle: `bin/serve`, and `bin/open-link` when it signs browsers in. |
-| `store-paths`, `registration` | The closure of all of them, which a NixOS guest copies into its store. |
+| `store-paths`, `registration` | The closure of all of them, which the guest copies into its store. |
 | `authorized_keys/<owner>`, `environment` | The owner's SSH keys and the non-secret environment. |
 | `ssh/user-ca.pub` | The host's user CA, which sshd trusts (`TrustedUserCAKeys`) for keys signed for the owner by name. |
 | `ssh/principals/<owner>` | The one principal a certificate signs in with, the owner's name (`AuthorizedPrincipalsFile`); no other account has one. |
@@ -76,33 +76,32 @@ the environment and secret environment files, the packages first on
 `PATH`, `XDG_RUNTIME_DIR` of the owner's user manager, after it, and
 `APP_PORT` and `APP_URL` for an app with an address. A server has
 `Restart=always`; a oneshot app is `Type=oneshot` with `RemainAfterExit`.
-The owner lingers, so their user manager runs from boot: cloud-init
-enables it on Ubuntu, `nixosModules.guest` on NixOS unless the system's
-configuration says. The agent waits for the owner's account, which a
-NixOS guest makes as it boots. An agent that restarts leaves the units it
-finds.
+The owner lingers, so their user manager runs from boot:
+`nixosModules.guest` enables it unless the system's configuration says.
+The agent waits for the owner's account, which the guest makes as it
+boots. An agent that restarts leaves the units it finds.
 
 ## Threads
 
-With `fleet.threads.enable`, the config share's `app/threads`, in an Ubuntu
-workspace whose owner has `sudo` and in every workspace made at run time,
-holds:
+The config share's `app/threads` holds:
 
 | Path | What |
 |---|---|
 | `bin/wb-thread-exec` | Runs a command in the root of the T3 thread in `T3CODE_THREAD_ID`; without one, as it is. |
-| `bin/wb-shell` | The owner's shell, as `/etc/passwd` says, through `wb-thread-exec`: T3 Code's `SHELL` and `T3CODE_TERMINAL_SHELL`. |
+| `bin/wb-shell` | `wb-thread-exec --shell`: the caller's login shell, as the accounts of the root it runs in say. T3 Code's `SHELL` and `T3CODE_TERMINAL_SHELL`. |
 | `bin/wb-claude`, `bin/wb-codex` | `claude` and `codex`, from the `PATH`, through `wb-thread-exec`. |
 | `t3code-policy.json` | T3 Code's managed policy: those two as its agents' `binaryPath`, unlocked. |
 
-cloud-init writes `/etc/sudoers.d/workbench-threads`, which lets the owner
-run any `/nix/store/*-wb-thread-exec/bin/wb-thread-exec` as root, with
-`closefrom_override` and without `use_pty`; `/etc/wb/threads`, which tells
-`wb-thread-exec` the guest is set up, as the owner can't read sudoers.d;
-and, at every boot, a link from `/etc/t3code/policy.json` to
-`app/threads/t3code-policy.json`. A host that no longer shares `threads`
-leaves the link leading nowhere, which T3 Code takes for no policy.
-Without `/etc/wb/threads`, `wb-thread-exec` runs commands as they are.
+`nixosModules.guest` lets `wheel` run any
+`/nix/store/*-wb-thread-exec/bin/wb-thread-exec` as root, with
+`closefrom_override` and without `use_pty`; writes `/etc/wb/threads`,
+which tells `wb-thread-exec` the guest is set up, as the owner can't read
+sudoers; and links `/etc/t3code/policy.json` to
+`/run/workspace/config/app/threads/t3code-policy.json`. A host that no
+longer shares `threads` leaves the link leading nowhere, which T3 Code
+takes for no policy. Without `/etc/wb/threads`, as in a guest whose
+`nixosModules.guest` is older, `wb-thread-exec` runs commands as they
+are.
 
 The guest keeps the rest. A thread's root is an overlay of its base, with
 `upper` and `work` in `/var/lib/wb/threads/<thread>`, mounted once a boot
@@ -110,10 +109,14 @@ at `/run/wb/threads/<thread>` with the guest's `/dev`, `/proc`, `/sys`,
 `/tmp`, `/home`, `/nix/store`, `/run/user` and `/run/workspace`. Its
 `base` names the store path of the squashfs it started from, whose copy is
 `/var/lib/wb/bases/<name>`, mounted at `/run/wb/bases/<name>`: the store
-has only what the VM booted with. `wb-thread-exec` gives its root half the
-caller's environment on a descriptor, as sudo would drop or rewrite some
-of it, then enters with `chroot` and `setpriv`, back to the caller's uid,
-gid and groups, in their directory, with `WB_THREAD` set to the thread.
+has only what the VM booted with. The base's own accounts stay: the
+caller joins them, added with the base's `useradd`, with their primary
+group and those of their groups the base has, and passwordless sudo from
+`/etc/sudoers.d/90-workbench`; a login shell the base lacks becomes
+`/bin/bash`. `wb-thread-exec` gives its root half the caller's
+environment on a descriptor, as sudo would drop or rewrite some of it,
+then enters with `chroot` and `setpriv`, back to the caller's uid, gid
+and groups, in their directory, with `WB_THREAD` set to the thread.
 
 ## The agent
 

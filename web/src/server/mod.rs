@@ -291,11 +291,8 @@ impl Default for Cache {
 }
 
 /// A workspace its node said nothing of just now, with what it last said:
-/// its system, its sizes and its apps.
+/// its sizes and its apps.
 fn keep_known(ws: &mut Workspace, known: &Workspace) {
-    if ws.os.is_empty() {
-        ws.os.clone_from(&known.os);
-    }
     if ws.apps.is_empty() {
         ws.apps.clone_from(&known.apps);
     }

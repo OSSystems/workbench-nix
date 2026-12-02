@@ -197,7 +197,6 @@ pub(crate) mod tests {
             owner: "alice".into(),
             node: node.into(),
             ip: ip.into(),
-            os: "ubuntu".into(),
             ssh_authorized_keys: vec!["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMbJhk5H0h7O me@laptop".into()],
             max_memory: Ceiling::Size(8),
             disk_gib: 64,

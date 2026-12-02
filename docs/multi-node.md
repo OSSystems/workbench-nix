@@ -52,7 +52,7 @@ people ──HTTPS──► front    nginx, oauth2-proxy, workbench-web, workben
 | | Front | Node |
 |---|---|---|
 | People reach | the UI, every app's address, the tunnel to SSH | nothing |
-| Keeps | the registry, the secrets directories, the SSH CAs and host keys, the devices, the quotas, the closed nodes | the disks, the VM users, the taps, the seeds, the stop markers, the last config each workspace started with |
+| Keeps | the registry, the secrets directories, the SSH CAs and host keys, the devices, the quotas, the closed nodes | the disks, the VM users, the taps, the stop markers, the last config each workspace started with |
 | Runs | `workbench-web`; `workbench-front`, which nodes ask; `workbench-create@`, `-destroy@` and `-move@`; the owners' reconciliation | `workbench@<ws>`, virtiofsd, the memory daemon; `workbench-node`, which the front asks |
 
 `workbench-web` stays unprivileged and is what asks the nodes.
@@ -105,7 +105,8 @@ No option keeps its old name:
 | Before | Now |
 |---|---|
 | `services.workbench.enable` | `front.enable`, `node.enable` |
-| `domain`, `publicScheme`, `package`, `vmkitSource`, `apps`, `herdr`, `herdrCore`, `extraPackages`, `environment`, `allowedEndpoints`, `image`, `imageFormat`, `nixos`, `memory.bootMiB`, `memory.maxGiB`, `network.nameservers` | `fleet.*` |
+| `domain`, `publicScheme`, `package`, `vmkitSource`, `apps`, `herdr`, `herdrCore`, `extraPackages`, `environment`, `allowedEndpoints`, `image`, `imageFormat`, `memory.bootMiB`, `memory.maxGiB`, `network.nameservers` | `fleet.*` |
+| `nixos.image`, `nixos.imageFormat` | `fleet.image`, `fleet.imageFormat` |
 | `workspaces.<ws>` | `fleet.workspaces.<ws>`, which also has `node` |
 | `network.subnet` | `fleet.nodes.<n>.subnet` |
 | `environmentFile`, `workspaces.<ws>.environmentFile`, `workspaces.<ws>.secretsDir` | `fleet.*`, paths on the front |
@@ -140,9 +141,8 @@ the front knows each node by it.
 - **Addresses.** A node's workspaces are in its `/24`, with the node at
   `.1` on every tap, as a host today: declared ones below `.128`, those
   made at run time from `.128`. A move gives a workspace an address in
-  the new node's subnet, and so a new MAC and, for Ubuntu, a new seed:
-  cloud-init sets the guest up again, as it does today when the owner's
-  SSH keys change.
+  the new node's subnet, and so a new MAC: the guest takes its address
+  from `workspace.json` as it boots.
 - **The front reaches guests** through WireGuard: nginx proxies to
   `<ip>:<port>` and the tunnel opens `<ip>:22`, as before. A node forwards
   from `wg-workbench` to its taps only what the front's WireGuard address sends,
@@ -176,7 +176,7 @@ by a `pending` record before any node is asked; one left `pending` is
 cleaned up under the lock, and one whose node doesn't answer
 stays, its name and address taken, until it does.
 
-A node's own are not in it: the VM user's id, the tap, the seed.
+A node's own are not in it: the VM user's id and the tap.
 
 ## The node's API
 
@@ -190,8 +190,8 @@ There is no request that runs a command of the caller's.
 |---|---|---|
 | `GET` | `/host` | memory (`MemTotal`, `MemAvailable`, the reserve, the pools), the disks' file system size and free space, the build |
 | `GET` | `/workspaces` | every workspace the node has: what `workbench status` collects, with `booted.json` |
-| `PUT` | `/workspaces/<ws>` | makes it from a record: the VM user, the tap, the seed and, unless the request is for a move, the disk |
-| `DELETE` | `/workspaces/<ws>` | stops it and deletes its disk, VM user, tap and seed |
+| `PUT` | `/workspaces/<ws>` | makes it from a record: the VM user, the tap and, unless the request is for a move, the disk |
+| `DELETE` | `/workspaces/<ws>` | stops it and deletes its disk, VM user and tap |
 | `POST` | `/workspaces/<ws>/start`, `stop`, `restart` | as `workbench start`, `stop` (with its stop marker) and `restart`; `?wait=1` until systemd is done |
 | `POST` | `/workspaces/<ws>/open-link` | the agent's `open-link`, over vsock |
 | `GET` | `/workspaces/<ws>/console` | WebSocket to the serial console, shared as now; `?viewer=<name>` is who the others see |
@@ -350,7 +350,7 @@ which frees its name.
 ## From one host to a front and a node
 
 1. The host becomes node `a`, its `network.subnet` the fleet's
-   `nodes.a.subnet`: its VMs, disks and seeds stay.
+   `nodes.a.subnet`: its VMs and disks stay.
 2. A new machine becomes the front. It takes from the host, once, the SSH
    CAs and host keys (`/var/lib/workbench/ssh`), the configs made at run
    time, as records on `a` (`workbench front import a <their copy>`), the
@@ -367,7 +367,7 @@ made at run time that the registry lacks, under the registry's lock, as
 `workbench front import` would, once. Its owner keeps the workspace's
 list row, apps and SSH, and its next start asks the front, which has it.
 Everything else stays where it is: the CAs and host keys, the quotas, the
-devices, the secrets directories, the seeds, the stop markers and the
+devices, the secrets directories, the stop markers and the
 marks of owners who left, an empty one of which starts the workspace
 again when its owner comes back unless its node keeps it stopped.
 
@@ -401,7 +401,10 @@ again when its owner comes back unless its node keeps it stopped.
 
 What this crate reads and runs, for the `fleet`, `front` and `node`
 modules. A host on its own has both settings files, a front and its one
-node. JSON files are read with unknown fields refused.
+node. JSON files are read with unknown fields refused. A config or record
+written when workspaces could be Ubuntu has `os`: it is read and not
+written again, and one other than `nixos` is refused, so that workspace
+never starts; its record still lists, and its destroy still deletes it.
 
 ### Ports and sockets
 
@@ -467,8 +470,8 @@ signs no key and runs no command, so `ssh`, `environmentCommand` and
 unused, a clean path. It has no `socketGroup`: the VMs' sockets are their
 users' and root's, `workbench-node` shares the consoles, and the web UI
 asks the node. Its `apps` are all the fleet's, as the front's settings
-have them, and its `images` one for each guest system, since a node can't
-tell which the front offers. Of `limits` it reads the boot memory only:
+have them, and its `image` and `imageFormat` the fleet's, which a new
+disk is made from. Of `limits` it reads the boot memory only:
 what people may make is the front's.
 
 `/etc/workbench/<ws>.json`: the configs of the declared workspaces whose
@@ -510,7 +513,7 @@ gives the secrets and the host key at every start.
     "hostKeys": "/var/lib/workbench/ssh/hosts"
   },
   "selfService": {
-    "limits": { "os": ["ubuntu"], "bootMemMiB": 2048, "maxMemoryGiB": 16, "maxDiskGiB": 128, "quota": 1 },
+    "limits": { "bootMemMiB": 2048, "maxMemoryGiB": 16, "maxDiskGiB": 128, "quota": 1 },
     "apps": ["t3code"],
     "secretsRoot": "/var/lib/workbench-secrets",
     "environmentFiles": [],
@@ -536,7 +539,7 @@ gives the secrets and the host key at every start.
 ```json
 {
   "name": "alice", "owner": "alice", "node": "a", "ip": "10.232.0.10",
-  "os": "ubuntu", "apps": ["t3code"], "maxMemoryGiB": 16, "diskGiB": 64,
+  "apps": ["t3code"], "maxMemoryGiB": 16, "diskGiB": 64,
   "sshAuthorizedKeys": ["ssh-ed25519 …"],
   "secretsDir": "/var/lib/workbench-secrets/alice",
   "environmentFiles": ["/run/secrets/llm.env"]
@@ -568,7 +571,7 @@ another settings file.
 
 `workbench destroy <ws>` asks for the name typed again. On the front, for
 a workspace made at run time, it does what the web UI's Destroy does: its
-node deletes its disk, VM user, tap and seed, and the front its record,
+node deletes its disk, VM user and tap, and the front its record,
 secrets directory and host key; it is refused while the workspace moves.
 On a node, it refuses a workspace made at run time and says to run it on
 the front. A declared workspace's destroy deletes its disk on its node,

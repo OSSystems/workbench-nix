@@ -22,6 +22,11 @@ let
       -days 3650 -extfile ext -out $out/server.crt
   '';
 
+  # 1000 MiB held for ten minutes.
+  hog = pkgs.writeShellScriptBin "hog" ''
+    exec ${pkgs.python3Minimal}/bin/python3 -c 'import time; x = b"x" * (1000 << 20); time.sleep(600)'
+  '';
+
   sshKey = pkgs.runCommand "workspaces-test-ssh-key" { nativeBuildInputs = [ pkgs.openssh ]; } ''
     mkdir $out
     ssh-keygen -q -t ed25519 -N "" -C test -f $out/id
@@ -36,7 +41,6 @@ let
     bob = {
       ip = "10.232.0.11";
       owner = "bob";
-      os = "nixos";
     };
   };
   apps = [
@@ -162,7 +166,7 @@ pkgs.testers.runNixOSTest {
       virtualisation = {
         memorySize = 10240;
         cores = 4;
-        diskSize = 30720;
+        diskSize = 40960;
       };
       networking.firewall.allowedTCPPorts = [ 443 ];
       environment.systemPackages = [
@@ -270,7 +274,6 @@ pkgs.testers.runNixOSTest {
         selfService = {
           enable = true;
           groups = [ "workbench" ];
-          os = [ "ubuntu" ];
           maxDiskGiB = 32;
           # The host's memory: no VM here boots with it, since one could
           # then take what the other needs to grow.
@@ -314,14 +317,18 @@ pkgs.testers.runNixOSTest {
           ws
           // {
             node = "host";
-            diskGiB = if ws.os or "ubuntu" == "nixos" then 16 else 8;
+            diskGiB = 16;
             cpus = 2;
             inherit apps;
             environment.WORKSPACE_OWNER = ws.owner;
             sshAuthorizedKeys = [ (builtins.readFile "${sshKey}/id.pub") ];
           }
           // lib.optionalAttrs (name == "alice") {
-            extraPackages = [ pkgs.hello ];
+            extraPackages = [
+              pkgs.hello
+              pkgs.curl
+              hog
+            ];
             allowedEndpoints = [
               {
                 address = clientIP;
@@ -431,18 +438,13 @@ pkgs.testers.runNixOSTest {
         ))
         return next(w for w in seen if w["name"] == name)
 
-    def os_of(name):
-        return workspaces[name].get("os", "ubuntu")
-
     for name, ws in workspaces.items():
-        with subtest(f"{name} boots {os_of(name)}"):
+        with subtest(f"{name} boots"):
             host.wait_for_unit(f"workbench@{name}.service")
             host.wait_until_succeeds(f"ssh {ssh_opts} {ws['owner']}@{ws['ip']} true", timeout=900)
             release = guest(name, "cat /etc/os-release")
-            assert ("Ubuntu" if os_of(name) == "ubuntu" else "NixOS") in release, release
-            if os_of(name) == "ubuntu":
-                guest(name, "cloud-init status --wait >/dev/null")
-            # A NixOS guest copies the app's closure first.
+            assert "NixOS" in release, release
+            # The guest copies the app's closure first.
             units = " ".join(f"workspace-app-{a}.service" for a in ${builtins.toJSON apps})
             guest(name, f"timeout 900 sh -c 'until systemctl is-active {units} workspace-agent.service; do sleep 5; done'")
 
@@ -468,7 +470,7 @@ pkgs.testers.runNixOSTest {
         for name in workspaces:
             config = json.loads(host.succeed(f"cat /etc/workbench/{name}.json"))
             closure = sorted(p.removeprefix("/nix/store/") for p in host.succeed(f"cat {config['closure']}").split())
-            shared = "/nix/store" if os_of(name) == "ubuntu" else "/run/workspace/host/nix/store"
+            shared = "/run/workspace/host/nix/store"
             seen = sorted(guest(name, f"ls -A {shared}").split())
             assert seen == closure, f"{name}: {set(seen) ^ set(closure)}"
             assert len(host.succeed("ls /nix/store").split()) > len(closure)
@@ -504,7 +506,7 @@ pkgs.testers.runNixOSTest {
         # The secret is made after the system was built, so it could only
         # reach the store at run time, in the store's writable layer.
         host.succeed("test -d /nix/.rw-store")
-        host.fail(f"grep -RlsF {secret} /nix/.rw-store /etc/workbench /etc/systemd/system {config['seed']}")
+        host.fail(f"grep -RlsF {secret} /nix/.rw-store /etc/workbench /etc/systemd/system")
 
     def status_code(cmd):
         return client.succeed(f"curl -s -o /dev/null -w '%{{http_code}}' {cmd}").strip()
@@ -767,7 +769,7 @@ pkgs.testers.runNixOSTest {
         guest("alice", f"sudo ip addr del 10.232.0.11/32 dev {dev}")
 
     with subtest("workspace memory grows under pressure"):
-        guest("alice", "sudo systemd-run --unit=hog python3 -c 'import time; x = b\"x\" * (1000 << 20); time.sleep(600)'")
+        guest("alice", "sudo systemd-run --unit=hog /run/workspace/config/app/sw/bin/hog")
         host.wait_until_succeeds(
             "workbench status --json | jq -e '.[] | select(.name == \"alice\") | .memoryBytes > (2 * 1073741824)'",
             timeout=120,
@@ -818,7 +820,7 @@ pkgs.testers.runNixOSTest {
 
     # Workspaces people make themselves, with the groups from the directory.
     def create(user, name, keys=""):
-        form = f"-d name={name} -d os=ubuntu -d memory_gib=4 -d disk_gib=16 -d apps%5B0%5D=t3code --data-urlencode ssh_keys={shlex.quote(keys)}"
+        form = f"-d name={name} -d memory_gib=4 -d disk_gib=16 -d apps%5B0%5D=t3code --data-urlencode ssh_keys={shlex.quote(keys)}"
         return client.succeed(
             f"curl -s -o /dev/null -w '%{{http_code}} %{{redirect_url}}' {as_user(user)} {ui_form} {form} https://${domain}/api/create"
         ).strip()
@@ -852,8 +854,7 @@ pkgs.testers.runNixOSTest {
         host.succeed("getent passwd wb-alice-dev")
         workspaces["alice-dev"] = {"ip": config["ip"], "owner": "alice"}
         host.wait_until_succeeds(f"ssh {ssh_opts} alice@{config['ip']} true", timeout=900)
-        guest("alice-dev", "cloud-init status --wait >/dev/null")
-        guest("alice-dev", "timeout 600 sh -c 'until systemctl is-active workspace-app-t3code.service; do sleep 5; done'")
+        guest("alice-dev", "timeout 900 sh -c 'until systemctl is-active workspace-app-t3code.service; do sleep 5; done'")
         pid = guest("alice-dev", "systemctl show -P MainPID workspace-app-t3code.service").strip()
         env = guest("alice-dev", f"sudo cat /proc/{pid}/environ | tr '\\0' '\\n'")
         assert "WORKSPACE_TOKEN=token-of-alice" in env, env
@@ -959,12 +960,12 @@ pkgs.testers.runNixOSTest {
         host.fail(f"ip link show {tap}")
 
     with subtest("a workspace made at run time before the fleet comes through the upgrade"):
-        # As a host on its own wrote it, with its secrets, seed and disk,
+        # As a host on its own wrote it, with its secrets and disk,
         # and no record: what a deploy of this release finds there.
         name, ip = "alice-old", "10.232.0.200"
         old = dict(config, name=name, user=f"wb-{name}", url=f"https://{name}.${domain}", ip=ip, uid=60650,
                    stateDir=f"/var/lib/workbench/{name}", runtimeDir=f"/run/workbench/{name}",
-                   seed=f"/var/lib/workbench/.seeds/{name}.img", tap="wb0ae800c8", mac="02:00:0a:e8:00:c8",
+                   tap="wb0ae800c8", mac="02:00:0a:e8:00:c8",
                    secretsDir=f"/var/lib/workbench-secrets/{name}", socketGroup="workbench",
                    ssh={"keygen": "${pkgs.openssh}/bin/ssh-keygen", "hostCa": "/var/lib/workbench/ssh/host-ca",
                         "userCa": "/var/lib/workbench/ssh/user-ca.pub", "hostKeys": "/var/lib/workbench/ssh/hosts"})
@@ -972,20 +973,18 @@ pkgs.testers.runNixOSTest {
         host.succeed(
             f"install -d -m 0700 /var/lib/workbench-secrets/{name}"
             f" && echo WORKSPACE_TOKEN=token-of-alice > /var/lib/workbench-secrets/{name}/environment"
-            f" && echo seed > {old['seed']} && echo from-main > /var/lib/workbench/.seeds/{name}.instance"
             f" && install -d -m 0711 {old['stateDir']}"
             f" && {old['qemuImg']} convert -f {old['imageFormat']} -O raw {old['image']} {old['stateDir']}/disk.raw"
         )
         host.fail(f"test -e /var/lib/workbench/registry/{name}.json")
-        # The deploy: the node's setup puts its user, tap and seed back and
+        # The deploy: the node's setup puts its user and tap back and
         # starts it, which the front refuses until its setup has its record.
         host.succeed("systemctl restart workbench-node-setup.service workbench-front-setup.service")
         record = record_of(name)
         assert (record["node"], record["ip"], record["owner"]) == ("host", ip, "alice") and not record.get("declared"), record
         workspaces[name] = {"ip": ip, "owner": "alice"}
         host.wait_until_succeeds(f"ssh {ssh_opts} alice@{ip} true", timeout=900)
-        guest(name, "cloud-init status --wait >/dev/null")
-        guest(name, "timeout 600 sh -c 'until systemctl is-active workspace-app-t3code.service; do sleep 5; done'")
+        guest(name, "timeout 900 sh -c 'until systemctl is-active workspace-app-t3code.service; do sleep 5; done'")
         pid = guest(name, "systemctl show -P MainPID workspace-app-t3code.service").strip()
         assert "WORKSPACE_TOKEN=token-of-alice" in guest(name, f"sudo cat /proc/{pid}/environ | tr '\\0' '\\n'")
         mine = json.loads(client.succeed(f"curl -sf {as_user('alice')} https://${domain}/api/workspaces"))

@@ -301,7 +301,7 @@ let
           port = 8080;
           serve = ''
             mkdir -p www
-            echo "hello from $(${pkgs.coreutils}/bin/cat /etc/hostname)" > www/index.html
+            echo "hello from $(${pkgs.coreutils}/bin/cat /proc/sys/kernel/hostname)" > www/index.html
             exec ${pkgs.busybox}/bin/busybox httpd -f -p "$APP_PORT" -h www
           '';
         };
@@ -317,8 +317,6 @@ let
           bootMiB = 1024;
           maxGiB = 2;
         };
-        # No workspace here is NixOS: its image is never made.
-        nixos.image = pkgs.emptyFile;
         front.wireguard = {
           publicKey = publicKey "front";
           endpoint = "${nodes.front.networking.primaryIPAddress}:51820";
@@ -343,7 +341,7 @@ let
           node = "b";
           owner = "bob";
           ip = "10.232.1.10";
-          diskGiB = 8;
+          diskGiB = 16;
           cpus = 2;
           apps = [
             "hello"
@@ -532,7 +530,6 @@ pkgs.testers.runNixOSTest {
         selfService = {
           enable = true;
           groups = [ "workbench" ];
-          os = [ "ubuntu" ];
           maxDiskGiB = 16;
           environmentCommand = "${environmentCommand}";
         };
@@ -673,8 +670,8 @@ pkgs.testers.runNixOSTest {
     with subtest("a declared workspace boots on its node, with what the front gave it"):
         b.wait_for_unit("workbench@bob.service")
         b.wait_until_succeeds(f"ssh {ssh_opts} bob@10.232.1.10 true", timeout=900)
-        guest(b, "bob@10.232.1.10", "cloud-init status --wait >/dev/null")
-        guest(b, "bob@10.232.1.10", "timeout 600 sh -c 'until systemctl is-active workspace-agent.service workspace-app-hello.service; do sleep 5; done'")
+        # The guest copies the app's closure first.
+        guest(b, "bob@10.232.1.10", "timeout 900 sh -c 'until systemctl is-active workspace-agent.service workspace-app-hello.service; do sleep 5; done'")
         secret = front.succeed("sed -n 's/^WORKSPACE_SECRET=//p' /var/lib/workbench-secrets/bob/environment").strip()
         assert len(secret) == 48
         guest(b, "bob@10.232.1.10", f"sudo grep -qx WORKSPACE_SECRET={secret} /run/workspace/secrets/environment")
@@ -695,7 +692,7 @@ pkgs.testers.runNixOSTest {
 
     with subtest("a workspace made at run time lands on the node with the most free memory"):
         outcome = create({
-            "name": "alice-dev", "owner": "alice", "os": "ubuntu", "sshAuthorizedKeys": ["${key}"],
+            "name": "alice-dev", "owner": "alice", "sshAuthorizedKeys": ["${key}"],
             "maxMemoryGiB": 2, "diskGiB": 16, "apps": ["hello"],
         })
         assert outcome["ok"], outcome
@@ -704,7 +701,6 @@ pkgs.testers.runNixOSTest {
         b.succeed("test -f /var/lib/workbench/configs/alice-dev.json")
         a.fail("test -e /var/lib/workbench/configs/alice-dev.json")
         b.wait_until_succeeds(f"ssh {ssh_opts} alice@10.232.1.128 true", timeout=900)
-        guest(b, "alice@10.232.1.128", "cloud-init status --wait >/dev/null")
         guest(b, "alice@10.232.1.128", "sudo grep -qx WORKSPACE_TOKEN=token-of-alice /run/workspace/secrets/environment")
         front.wait_until_succeeds("curl -sf -m 5 http://10.232.1.128:8080/ | grep -q 'hello from alice-dev'", timeout=300)
 
@@ -772,7 +768,7 @@ pkgs.testers.runNixOSTest {
 
     def make(user, name, node=""):
         form = (
-            f"-d name={name} -d os=ubuntu -d memory_gib=2 -d disk_gib=16 -d apps%5B0%5D=hello "
+            f"-d name={name} -d memory_gib=2 -d disk_gib=16 -d apps%5B0%5D=hello "
             f"-d node={node} --data-urlencode ssh_keys={shlex.quote('${key}')}"
         )
         return post(user, "/api/create", form, timeout=900)
@@ -949,7 +945,7 @@ pkgs.testers.runNixOSTest {
         code, headers, _ = answer(front, "GET", "http://10.231.0.11:7910/host")
         assert code == "200" and "workbench-version: another-build" in headers, (code, headers)
         request = {
-            "name": "carol-dev", "owner": "carol", "os": "ubuntu", "sshAuthorizedKeys": ["${key}"],
+            "name": "carol-dev", "owner": "carol", "sshAuthorizedKeys": ["${key}"],
             "maxMemoryGiB": 2, "diskGiB": 16, "apps": [],
         }
         outcome = create(dict(request, node="b"))

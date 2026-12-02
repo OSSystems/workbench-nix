@@ -39,12 +39,10 @@ if [ "${1-}" != --enter ]; then
     fi
     exec "$@"
   fi
-  sudo=/run/wrappers/bin/sudo
-  [ -x "$sudo" ] || sudo=/usr/bin/sudo
   # The environment goes on a pipe: sudo would drop some of it, and
   # rewrite PATH and HOME.
   exec {env}< <(@env@ -0)
-  exec "$sudo" -n -C $((env + 1)) -- "$self" --enter "$env" "$id" "$PWD" "$@"
+  exec /run/wrappers/bin/sudo -n -C $((env + 1)) -- "$self" --enter "$env" "$id" "$PWD" "$@"
 fi
 
 shift

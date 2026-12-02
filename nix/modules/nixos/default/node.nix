@@ -51,10 +51,6 @@ let
   # A node offers nothing itself: of the limits, it reads the boot memory
   # only. What people may make is the front's.
   limits = {
-    os = [
-      "ubuntu"
-      "nixos"
-    ];
     bootMemMiB = fleet.memory.bootMiB;
     maxMemoryGiB = fleet.memory.maxGiB;
     maxDiskGiB = 0;
@@ -212,8 +208,6 @@ in
       tmpfiles.rules = [
         "d ${node.stateDir} 0711 root root -"
         "d ${node.stateDir}/configs 0755 root root -"
-        # The VMs' users reach their own seed, by its name.
-        "d ${node.stateDir}/.seeds 0711 root root -"
       ];
 
       services = {

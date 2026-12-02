@@ -1,5 +1,5 @@
 # What the fleet, front and node modules share: the package, addresses,
-# apps and their bundles, a workspace's packages and seed, its config on
+# apps and their bundles, a workspace's packages, its config on
 # its node and its record on the front, and the template of workspaces
 # made at run time. Not a module: each of them imports it with its
 # arguments.
@@ -154,7 +154,6 @@ rec {
   # guests link to. T3 Code's own wrapper puts its codex first on the
   # PATH; a policy file the host no longer shares is no policy.
   threadExec = pkgs.callPackage ../../../packages/wb-thread-exec { inherit (fleet.threads) base; };
-  threadExecRule = "/nix/store/*-wb-thread-exec/bin/wb-thread-exec";
   threadsDir = "/run/workspace/config/app/threads";
   threads =
     pkgs.runCommand "workbench-threads"
@@ -198,31 +197,27 @@ rec {
   # newer. Guests set up before apps were apps run its `bin/serve` as the
   # owner; it only waits, as the agent runs the apps now.
   packagesOf =
-    name: extraPackages: apps: withThreads:
+    name: extraPackages: apps:
     let
       sw = pkgs.buildEnv {
         name = "workbench-${name}-sw";
         paths = fleet.extraPackages ++ extraPackages ++ lib.concatMap (id: fleet.apps.${id}.packages) apps;
       };
     in
-    pkgs.runCommand "workbench-${name}-packages" { } (
-      ''
-        mkdir -p $out/bin
-        ln -s ${sw} $out/sw
-        cat > $out/bin/workspace-agent <<EOF
-        #!${pkgs.runtimeShell}
-        exec /run/workspace/config/agent/bin/workspace-agent
-        EOF
-        cat > $out/bin/serve <<EOF
-        #!${pkgs.runtimeShell}
-        exec ${pkgs.coreutils}/bin/sleep infinity
-        EOF
-        chmod +x $out/bin/workspace-agent $out/bin/serve
-      ''
-      + lib.optionalString (fleet.threads.enable && withThreads) ''
-        ln -s ${threads} $out/threads
-      ''
-    );
+    pkgs.runCommand "workbench-${name}-packages" { } (''
+      mkdir -p $out/bin
+      ln -s ${sw} $out/sw
+      cat > $out/bin/workspace-agent <<EOF
+      #!${pkgs.runtimeShell}
+      exec /run/workspace/config/agent/bin/workspace-agent
+      EOF
+      cat > $out/bin/serve <<EOF
+      #!${pkgs.runtimeShell}
+      exec ${pkgs.coreutils}/bin/sleep infinity
+      EOF
+      chmod +x $out/bin/workspace-agent $out/bin/serve
+      ln -s ${threads} $out/threads
+    '');
 
   # The agent, the same for every workspace: what the guest finds at
   # config/agent.
@@ -254,210 +249,6 @@ rec {
     bundle = "${appBundles.${id}}";
   };
 
-  mountUnit = what: where: ''
-    [Unit]
-    Description=Workspace ${what} share
-    DefaultDependencies=no
-    After=systemd-modules-load.service
-    Before=local-fs.target
-
-    [Mount]
-    What=${what}
-    Where=${where}
-    Type=virtiofs
-    Options=ro,nodev,nosuid
-
-    [Install]
-    WantedBy=local-fs.target
-  '';
-
-  userData =
-    name: ws:
-    let
-      shares = "nix-store.mount run-workspace-config.mount run-workspace-secrets.mount";
-      threaded = fleet.threads.enable && ws.sudo;
-    in
-    "#cloud-config\n"
-    + builtins.toJSON (
-      {
-        hostname = name;
-        users = [
-          (
-            {
-              name = ws.owner;
-              shell = "/bin/bash";
-              lock_passwd = true;
-              ssh_authorized_keys = ws.sshAuthorizedKeys;
-            }
-            // lib.optionalAttrs ws.sudo { sudo = "ALL=(ALL) NOPASSWD:ALL"; }
-          )
-        ];
-        ssh_pwauth = false;
-        ssh_deletekeys = false;
-        package_update = false;
-        # The agent runs the apps.
-        write_files = [
-          {
-            path = "/etc/systemd/system/nix-store.mount";
-            content = mountUnit "store" "/nix/store";
-          }
-          {
-            path = "/etc/systemd/system/run-workspace-config.mount";
-            content = mountUnit "config" "/run/workspace/config";
-          }
-          {
-            path = "/etc/systemd/system/run-workspace-secrets.mount";
-            content = mountUnit "secrets" "/run/workspace/secrets";
-          }
-          {
-            path = "/etc/modules-load.d/workbench.conf";
-            content = "virtiofs\nvirtio_mem\n";
-          }
-          # The front signs a host key for the workspace's address, and the
-          # keys of the person it is for.
-          {
-            path = "/etc/ssh/sshd_config.d/10-workbench.conf";
-            content = ''
-              HostKey /etc/ssh/ssh_host_ed25519_key
-              HostKey /etc/ssh/ssh_host_ecdsa_key
-              HostKey /etc/ssh/ssh_host_rsa_key
-              HostKey /run/workspace/secrets/ssh-host/ssh_host_ed25519_key
-              HostCertificate /run/workspace/secrets/ssh-host/ssh_host_ed25519_key-cert.pub
-              TrustedUserCAKeys /run/workspace/config/ssh/user-ca.pub
-              AuthorizedPrincipalsFile /run/workspace/config/ssh/principals/%u
-            '';
-          }
-          {
-            path = "/etc/profile.d/workbench.sh";
-            content = ''
-              PATH=/run/workspace/config/app/sw/bin:$PATH
-            '';
-          }
-          # Commands over SSH that start no login shell, such as the ones
-          # `herdr --remote` and herdr-core run, find the workspace's tools.
-          {
-            path = "/etc/environment";
-            content = ''
-              PATH="/run/workspace/config/app/sw/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin"
-            '';
-          }
-          {
-            path = "/etc/systemd/system/workspace-agent.service";
-            content = ''
-              [Unit]
-              Description=Workspace agent: memory reports, apps and host requests
-              Requires=${shares}
-              After=${shares}
-
-              [Service]
-              ExecStart=/run/workspace/config/app/bin/workspace-agent
-              Restart=always
-              RestartSec=2
-
-              [Install]
-              WantedBy=multi-user.target
-            '';
-          }
-        ]
-        # The owner runs wb-thread-exec as root, with the descriptor that
-        # carries their environment, and in their own terminal. The owner
-        # can't read sudoers.d: the other file tells wb-thread-exec.
-        ++ lib.optionals threaded [
-          {
-            path = "/etc/sudoers.d/workbench-threads";
-            permissions = "0440";
-            content = ''
-              Defaults!${threadExecRule} closefrom_override, !use_pty
-              ${ws.owner} ALL=(root) NOPASSWD: ${threadExecRule}
-            '';
-          }
-          {
-            path = "/etc/wb/threads";
-            content = "T3 threads run in roots of their own, through wb-thread-exec.\n";
-          }
-        ];
-        runcmd = [
-          # The owner's user manager runs from boot, for the apps.
-          [
-            "loginctl"
-            "enable-linger"
-            ws.owner
-          ]
-          [
-            "systemctl"
-            "daemon-reload"
-          ]
-          [
-            "systemctl"
-            "enable"
-            "--now"
-            "nix-store.mount"
-            "run-workspace-config.mount"
-            "run-workspace-secrets.mount"
-            "workspace-agent.service"
-          ]
-        ];
-      }
-      # At every boot, before the apps: T3 Code reads its policy as it starts.
-      // lib.optionalAttrs threaded {
-        bootcmd = [
-          [
-            "mkdir"
-            "-p"
-            "/etc/t3code"
-          ]
-          [
-            "ln"
-            "-sfn"
-            "${threadsDir}/t3code-policy.json"
-            "/etc/t3code/policy.json"
-          ]
-        ];
-      }
-    );
-
-  networkConfig = gateway: ws: {
-    version = 2;
-    ethernets.uplink = {
-      match.macaddress = macOf ws;
-      addresses = [ "${ws.ip}/32" ];
-      routes = [
-        {
-          to = "0.0.0.0/0";
-          via = gateway;
-          on-link = true;
-        }
-      ];
-      nameservers.addresses = fleet.network.nameservers;
-    };
-  };
-
-  seed =
-    gateway: name: ws:
-    let
-      user = userData name ws;
-      network = builtins.toJSON (networkConfig gateway ws);
-      meta = builtins.toJSON {
-        instance-id = "${name}-${builtins.substring 0 12 (builtins.hashString "sha256" (user + network))}";
-        local-hostname = name;
-      };
-    in
-    pkgs.runCommand "workbench-${name}-seed.img"
-      {
-        nativeBuildInputs = [
-          pkgs.dosfstools
-          pkgs.mtools
-        ];
-      }
-      ''
-        cp ${pkgs.writeText "user-data" user} user-data
-        cp ${pkgs.writeText "network-config" network} network-config
-        cp ${pkgs.writeText "meta-data" meta} meta-data
-        touch -d @0 user-data network-config meta-data
-        mkfs.vfat -n CIDATA -i 12345678 -C $out 1024
-        mcopy -m -i $out user-data network-config meta-data ::
-      '';
-
   # The paths every VM's config names.
   vmPaths = {
     cloudHypervisor = lib.getExe pkgs.cloud-hypervisor;
@@ -477,7 +268,7 @@ rec {
     name: ws:
     let
       gateway = "${subnet}.1";
-      packages = packagesOf name ws.extraPackages ws.apps ws.sudo;
+      packages = packagesOf name ws.extraPackages ws.apps;
       closure = pkgs.closureInfo {
         rootPaths = [
           packages
@@ -494,7 +285,7 @@ rec {
       url = "${fleet.publicScheme}://${hostFor name}";
       stateDir = "${stateDir}/${name}";
       runtimeDir = "/run/workbench/${name}";
-      inherit (ws) os diskGiB cpus;
+      inherit (ws) diskGiB cpus;
       bootMemMiB = mem.boot;
       maxMemMiB = mem.max;
       tap = tapOf ws;
@@ -513,17 +304,9 @@ rec {
       inherit controlPort agentPort;
     }
     // vmPaths
-    // (
-      if ws.os == "ubuntu" then
-        {
-          inherit (fleet) image imageFormat;
-          seed = seed gateway name ws;
-        }
-      else
-        {
-          inherit (fleet.nixos) image imageFormat;
-        }
-    );
+    // {
+      inherit (fleet) image imageFormat;
+    };
 
   # A declared workspace's record on the front: who owns it, the node and
   # address Nix gives it, what it is made of, and its secrets, paths on
@@ -534,7 +317,6 @@ rec {
       owner
       node
       ip
-      os
       apps
       diskGiB
       ;
@@ -570,8 +352,7 @@ rec {
 
   # What every workspace made at run time on a node shares: `workbench`
   # fills in the rest from the front's record, as `workspaceConfig` would.
-  # A node can't tell which systems the front offers, so it has an image
-  # for each; it signs no key and runs no command.
+  # It signs no key and runs no command.
   templateFor =
     {
       subnet,
@@ -579,7 +360,7 @@ rec {
       limits,
     }:
     let
-      packages = packagesOf "self-service" [ ] appIds true;
+      packages = packagesOf "self-service" [ ] appIds;
       closure = pkgs.closureInfo {
         rootPaths = [
           packages
@@ -606,19 +387,7 @@ rec {
       defaultApps = lib.filter (id: fleet.apps.${id}.default) appIds;
       inherit (fleet) environment;
       environmentFiles = [ ];
-      images = {
-        ubuntu = {
-          inherit (fleet) image imageFormat;
-          userData = userData "@name@" {
-            owner = "@owner@";
-            sshAuthorizedKeys = [ ];
-            sudo = true;
-          };
-        };
-        nixos = { inherit (fleet.nixos) image imageFormat; };
-      };
-      mkfsVfat = "${pkgs.dosfstools}/bin/mkfs.vfat";
-      mcopy = "${pkgs.mtools}/bin/mcopy";
+      inherit (fleet) image imageFormat;
     }
     // vmPaths;
 
@@ -629,7 +398,6 @@ rec {
     in
     {
       inherit (ss)
-        os
         quota
         maxMemoryGiB
         maxDiskGiB

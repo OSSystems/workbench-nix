@@ -137,7 +137,7 @@ mod tests {
         "nodes": { "a": { "address": "10.231.0.10", "subnet": "10.232.0", "api": "10.231.0.10:7910" } },
         "declared": "/etc/workbench-front",
         "selfService": {
-            "limits": { "os": ["ubuntu"], "bootMemMiB": 2048, "maxMemoryGiB": 16, "maxDiskGiB": 128, "quota": 1 },
+            "limits": { "bootMemMiB": 2048, "maxMemoryGiB": 16, "maxDiskGiB": 128, "quota": 1 },
             "secretsRoot": "/var/lib/workbench-secrets", "environmentCommand": "/bin/true"
         }
     }"#;

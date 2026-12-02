@@ -39,7 +39,7 @@ pub trait Node: Send + Sync {
     fn workspaces(&self) -> BoxFuture<'_, Result<Vec<NodeWorkspace>, CallError>>;
     /// Makes a workspace from its record.
     fn make<'a>(&'a self, req: &'a MakeRequest) -> BoxFuture<'a, Result<(), CallError>>;
-    /// Stops a workspace and deletes it: disk, VM user, tap and seed.
+    /// Stops a workspace and deletes it: disk, VM user and tap.
     fn delete<'a>(&'a self, name: &'a str) -> BoxFuture<'a, Result<(), CallError>>;
     /// Starts, stops or restarts it; with `wait`, until systemd is done.
     fn control<'a>(&'a self, name: &'a str, verb: Verb, wait: bool) -> BoxFuture<'a, Result<(), CallError>>;

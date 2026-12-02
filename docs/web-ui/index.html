@@ -122,8 +122,8 @@ kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; 
 .chip.a { background: var(--g3); color: var(--t); }
 .gh { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 20px; background: var(--g1); color: var(--t2); font-size: 12.5px; font-weight: 600; border-bottom: 1px solid var(--line); flex: none; }
 .gh .x { color: var(--t3); font-weight: 500; }
-.r { position: relative; display: grid; grid-template-columns: 16px minmax(0, 1fr) 72px 120px 150px; gap: 12px; align-items: center; height: 46px; padding: 0 20px; }
-.adm .r { grid-template-columns: 16px minmax(0, 1fr) 72px 72px 120px 150px; }
+.r { position: relative; display: grid; grid-template-columns: 16px minmax(0, 1fr) 120px 150px; gap: 12px; align-items: center; height: 46px; padding: 0 20px; }
+.adm .r { grid-template-columns: 16px minmax(0, 1fr) 72px 120px 150px; }
 .r::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: var(--line); }
 .r .m { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--ok-line); opacity: .7; z-index: 1; }
 .r .m.go { background: var(--go-line); } .r .m.bad { background: var(--bad-line); }
@@ -274,18 +274,18 @@ kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; 
       <section class="main">
         <div class="bar"><b>Workspaces</b><span class="x">4</span><div class="chips"><span class="chip a">All</span><span class="chip">Running</span><span class="chip">Stopped</span></div></div>
         <div class="gh"><span class="dot on"></span>Running<span class="x">2</span></div>
-        <div class="r sel"><span class="dot on"></span><span><span class="n mono">alice</span><span class="u">alice.ws.example.com</span></span><span class="c">Ubuntu</span><span class="mem"><b>3.2</b> / 16 GiB</span><span class="btn p">Open<svg class="i"><use href="#open"/></svg><kbd>↵</kbd></span><i class="m" style="width:20%"></i></div>
-        <div class="r"><span class="dot on"></span><span><span class="n mono">alice-nix</span><span class="u">alice-nix.ws.example.com</span></span><span class="c">NixOS</span><span class="mem"><b>5.8</b> / 16 GiB</span><span class="btn">Open and sign in</span><i class="m" style="width:36%"></i></div>
+        <div class="r sel"><span class="dot on"></span><span><span class="n mono">alice</span><span class="u">alice.ws.example.com</span></span><span class="mem"><b>3.2</b> / 16 GiB</span><span class="btn p">Open<svg class="i"><use href="#open"/></svg><kbd>↵</kbd></span><i class="m" style="width:20%"></i></div>
+        <div class="r"><span class="dot on"></span><span><span class="n mono">alice-nix</span><span class="u">alice-nix.ws.example.com</span></span><span class="mem"><b>5.8</b> / 16 GiB</span><span class="btn">Open and sign in</span><i class="m" style="width:36%"></i></div>
         <div class="gh"><span class="dot go"></span>Starting<span class="x">1</span></div>
-        <div class="r"><span class="dot go pulse"></span><span><span class="n mono">alice-scratch</span><span class="u">booting</span></span><span class="c">Ubuntu</span><span class="mem"><b>2.0</b> / 8 GiB</span><span class="btn">Open</span><i class="m go" style="width:25%"></i></div>
+        <div class="r"><span class="dot go pulse"></span><span><span class="n mono">alice-scratch</span><span class="u">booting</span></span><span class="mem"><b>2.0</b> / 8 GiB</span><span class="btn">Open</span><i class="m go" style="width:25%"></i></div>
         <div class="gh"><span class="dot off"></span>Stopped<span class="x">1</span></div>
-        <div class="r"><span class="dot off"></span><span><span class="n mono">alice-old</span><span class="u">since Nov 3</span></span><span class="c">Ubuntu</span><span class="mem">— / 16 GiB</span><span class="btn">Start</span></div>
+        <div class="r"><span class="dot off"></span><span><span class="n mono">alice-old</span><span class="u">since Nov 3</span></span><span class="mem">— / 16 GiB</span><span class="btn">Start</span></div>
         <div class="hint"><span><kbd>J</kbd><kbd>K</kbd> move</span><span><kbd>↵</kbd> open</span><span><kbd>S</kbd> sign in</span><span><kbd>C</kbd> console</span><span><kbd>R</kbd> restart</span></div>
       </section>
       <aside class="peek">
         <div><h2 class="mono">alice</h2><div class="st" style="margin-top:4px"><span class="dot on"></span>Running since Mon 09:12</div></div>
         <div class="note"><b>Update</b> A new app version is on the host. Restart to use it.</div>
-        <div class="kv"><span>Address</span><span class="mono">alice.ws.example.com</span><span>System</span><span>Ubuntu 24.04</span><span>Memory</span><span>3.2 of 16 GiB<span class="meter"><i style="width:20%"></i><b style="left:12.5%"></b></span></span><span>Disk on host</span><span>41 of 64 GiB</span></div>
+        <div class="kv"><span>Address</span><span class="mono">alice.ws.example.com</span><span>Memory</span><span>3.2 of 16 GiB<span class="meter"><i style="width:20%"></i><b style="left:12.5%"></b></span></span><span>Disk on host</span><span>41 of 64 GiB</span></div>
         <div class="stack">
           <span class="btn p"><span>Open alice<svg class="i"><use href="#open"/></svg></span><kbd>↵</kbd></span>
           <span class="btn"><span><svg class="i"><use href="#key"/></svg>Sign in to app</span><kbd>S</kbd></span>
@@ -308,16 +308,16 @@ kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; 
       <section class="main">
         <div class="bar"><b>Workspaces</b><span class="x">4</span><div class="chips"><span class="chip a">All</span><span class="chip">Running</span><span class="chip">Stopped</span></div></div>
         <div class="gh"><span class="dot on"></span>Running<span class="x">2</span></div>
-        <div class="r"><span class="dot on"></span><span><span class="n mono">alice</span><span class="u">alice.ws.example.com</span></span><span class="c">Ubuntu</span><span class="mem"><b>3.2</b> / 16 GiB</span><span class="btn">Open</span><i class="m" style="width:20%"></i></div>
-        <div class="r sel"><span class="dot on"></span><span><span class="n mono">alice-nix</span><span class="u">alice-nix.ws.example.com</span></span><span class="c">NixOS</span><span class="mem"><b>5.8</b> / 16 GiB</span><span class="btn p">Open and sign in<kbd>↵</kbd></span><i class="m" style="width:36%"></i></div>
+        <div class="r"><span class="dot on"></span><span><span class="n mono">alice</span><span class="u">alice.ws.example.com</span></span><span class="mem"><b>3.2</b> / 16 GiB</span><span class="btn">Open</span><i class="m" style="width:20%"></i></div>
+        <div class="r sel"><span class="dot on"></span><span><span class="n mono">alice-nix</span><span class="u">alice-nix.ws.example.com</span></span><span class="mem"><b>5.8</b> / 16 GiB</span><span class="btn p">Open and sign in<kbd>↵</kbd></span><i class="m" style="width:36%"></i></div>
         <div class="gh"><span class="dot go"></span>Starting<span class="x">1</span></div>
-        <div class="r"><span class="dot go pulse"></span><span><span class="n mono">alice-scratch</span><span class="u">booting</span></span><span class="c">Ubuntu</span><span class="mem"><b>2.0</b> / 8 GiB</span><span class="btn">Open</span><i class="m go" style="width:25%"></i></div>
+        <div class="r"><span class="dot go pulse"></span><span><span class="n mono">alice-scratch</span><span class="u">booting</span></span><span class="mem"><b>2.0</b> / 8 GiB</span><span class="btn">Open</span><i class="m go" style="width:25%"></i></div>
         <div class="gh"><span class="dot off"></span>Stopped<span class="x">1</span></div>
-        <div class="r"><span class="dot off"></span><span><span class="n mono">alice-old</span><span class="u">since Nov 3</span></span><span class="c">Ubuntu</span><span class="mem">— / 16 GiB</span><span class="btn">Start</span></div>
+        <div class="r"><span class="dot off"></span><span><span class="n mono">alice-old</span><span class="u">since Nov 3</span></span><span class="mem">— / 16 GiB</span><span class="btn">Start</span></div>
       </section>
       <aside class="peek">
         <div><h2 class="mono">alice-nix</h2><div class="st" style="margin-top:4px"><span class="dot on"></span>Running since Tue 14:30</div></div>
-        <div class="kv"><span>Address</span><span class="mono">alice-nix.ws.example.com</span><span>System</span><span>NixOS 26.05</span><span>Memory</span><span>5.8 of 16 GiB<span class="meter"><i style="width:36%"></i><b style="left:12.5%"></b></span></span><span>Disk on host</span><span>23 of 128 GiB</span></div>
+        <div class="kv"><span>Address</span><span class="mono">alice-nix.ws.example.com</span><span>Memory</span><span>5.8 of 16 GiB<span class="meter"><i style="width:36%"></i><b style="left:12.5%"></b></span></span><span>Disk on host</span><span>23 of 128 GiB</span></div>
         <div class="stack">
           <span class="btn p"><span>Open and sign in<svg class="i"><use href="#open"/></svg></span><kbd>↵</kbd></span>
           <span class="btn"><span><svg class="i"><use href="#term"/></svg>Console</span><kbd>C</kbd></span>
@@ -339,20 +339,20 @@ kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; 
       <section class="main">
         <div class="bar"><b>Workspaces</b><span class="x">7</span><div class="chips"><span class="chip a">All</span><span class="chip">Mine</span><span class="chip">Running</span><span class="chip">Stopped</span></div></div>
         <div class="gh"><span class="dot bad"></span>Failing<span class="x">1</span></div>
-        <div class="r sel"><span class="dot bad"></span><span><span class="n mono">bob-ml</span><span class="u">restarted 6 times in 5 min</span></span><span class="c">bob</span><span class="c">Ubuntu</span><span class="mem">— / 32 GiB</span><span class="btn p"><svg class="i"><use href="#term"/></svg>Console<kbd>↵</kbd></span><i class="m bad" style="width:6%"></i></div>
+        <div class="r sel"><span class="dot bad"></span><span><span class="n mono">bob-ml</span><span class="u">restarted 6 times in 5 min</span></span><span class="c">bob</span><span class="mem">— / 32 GiB</span><span class="btn p"><svg class="i"><use href="#term"/></svg>Console<kbd>↵</kbd></span><i class="m bad" style="width:6%"></i></div>
         <div class="gh"><span class="dot on"></span>Running<span class="x">4</span></div>
-        <div class="r"><span class="dot on"></span><span><span class="n mono">alice</span><span class="u">alice.ws.example.com</span></span><span class="c">alice</span><span class="c">Ubuntu</span><span class="mem"><b>3.2</b> / 16 GiB</span><span class="btn">Open</span><i class="m" style="width:20%"></i></div>
-        <div class="r"><span class="dot on"></span><span><span class="n mono">alice-nix</span><span class="u">alice-nix.ws.example.com</span></span><span class="c">alice</span><span class="c">NixOS</span><span class="mem"><b>5.8</b> / 16 GiB</span><span class="btn">Open</span><i class="m" style="width:36%"></i></div>
-        <div class="r"><span class="dot on"></span><span><span class="n mono">bob</span><span class="u">bob.ws.example.com</span></span><span class="c">bob</span><span class="c">Ubuntu</span><span class="mem"><b>11.4</b> / 16 GiB</span><span class="btn">Open</span><i class="m" style="width:71%"></i></div>
-        <div class="r"><span class="dot on"></span><span><span class="n mono">carol</span><span class="u">carol.ws.example.com</span></span><span class="c">carol</span><span class="c">NixOS</span><span class="mem"><b>2.4</b> / 16 GiB</span><span class="btn">Open</span><i class="m" style="width:15%"></i></div>
+        <div class="r"><span class="dot on"></span><span><span class="n mono">alice</span><span class="u">alice.ws.example.com</span></span><span class="c">alice</span><span class="mem"><b>3.2</b> / 16 GiB</span><span class="btn">Open</span><i class="m" style="width:20%"></i></div>
+        <div class="r"><span class="dot on"></span><span><span class="n mono">alice-nix</span><span class="u">alice-nix.ws.example.com</span></span><span class="c">alice</span><span class="mem"><b>5.8</b> / 16 GiB</span><span class="btn">Open</span><i class="m" style="width:36%"></i></div>
+        <div class="r"><span class="dot on"></span><span><span class="n mono">bob</span><span class="u">bob.ws.example.com</span></span><span class="c">bob</span><span class="mem"><b>11.4</b> / 16 GiB</span><span class="btn">Open</span><i class="m" style="width:71%"></i></div>
+        <div class="r"><span class="dot on"></span><span><span class="n mono">carol</span><span class="u">carol.ws.example.com</span></span><span class="c">carol</span><span class="mem"><b>2.4</b> / 16 GiB</span><span class="btn">Open</span><i class="m" style="width:15%"></i></div>
         <div class="gh"><span class="dot off"></span>Stopped<span class="x">2</span></div>
-        <div class="r"><span class="dot off"></span><span><span class="n mono">alice-old</span><span class="u">since Nov 3</span></span><span class="c">alice</span><span class="c">Ubuntu</span><span class="mem">— / 16 GiB</span><span class="btn">Start</span></div>
+        <div class="r"><span class="dot off"></span><span><span class="n mono">alice-old</span><span class="u">since Nov 3</span></span><span class="c">alice</span><span class="mem">— / 16 GiB</span><span class="btn">Start</span></div>
         <div class="r"><span class="dot off"></span><span><span class="n mono">dave</span><span class="u">removed from the configuration · disk kept</span></span><span class="c">—</span><span class="c">—</span><span class="mem">—</span><span class="wait">workbench destroy</span></div>
       </section>
       <aside class="peek">
         <div><h2 class="mono">bob-ml</h2><div class="st" style="margin-top:4px"><span class="dot bad"></span>Failing since 10:31</div></div>
         <div class="note bad"><b>Won't stay up.</b> The VM stopped 6 times in 5 minutes. Its console shows why.<div class="acts"><span class="btn"><svg class="i"><use href="#term"/></svg>Console</span><span class="btn">Restart…</span></div></div>
-        <div class="kv"><span>Owner</span><span>bob</span><span>Address</span><span class="mono">bob-ml.ws.example.com</span><span>IP</span><span class="mono">10.232.0.14</span><span>System</span><span>Ubuntu 24.04</span><span>Memory</span><span>— of 32 GiB</span><span>Disk on host</span><span>188 of 256 GiB</span></div>
+        <div class="kv"><span>Owner</span><span>bob</span><span>Address</span><span class="mono">bob-ml.ws.example.com</span><span>IP</span><span class="mono">10.232.0.14</span><span>Memory</span><span>— of 32 GiB</span><span>Disk on host</span><span>188 of 256 GiB</span></div>
         <div class="stack">
           <span class="btn" aria-disabled="true"><span>Open bob-ml<svg class="i"><use href="#open"/></svg></span><kbd>↵</kbd></span>
           <span class="btn"><span><svg class="i"><use href="#restart"/></svg>Restart…</span><kbd>R</kbd></span>
@@ -374,10 +374,10 @@ kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; 
         <div class="banner"><b>Reconnecting…</b> Showing the state at 10:42:05.</div>
         <div class="bar"><b>Workspaces</b><span class="x">4</span><div class="chips"><span class="chip a">All</span><span class="chip">Running</span><span class="chip">Stopped</span></div></div>
         <div class="gh"><span class="dot go"></span>Changing<span class="x">2</span></div>
-        <div class="r"><span class="dot go pulse"></span><span><span class="n mono">alice</span><span class="u">restarting · shutting down the guest</span></span><span class="c">Ubuntu</span><span class="mem"><b>3.2</b> / 16 GiB</span><span class="wait">up to 2 min</span><i class="m go" style="width:20%"></i></div>
-        <div class="r"><span class="dot go pulse"></span><span><span class="n mono">alice-scratch</span><span class="u">stopping · shutting down the guest</span></span><span class="c">Ubuntu</span><span class="mem"><b>2.0</b> / 8 GiB</span><span class="wait">up to 2 min</span><i class="m go" style="width:25%"></i></div>
+        <div class="r"><span class="dot go pulse"></span><span><span class="n mono">alice</span><span class="u">restarting · shutting down the guest</span></span><span class="mem"><b>3.2</b> / 16 GiB</span><span class="wait">up to 2 min</span><i class="m go" style="width:20%"></i></div>
+        <div class="r"><span class="dot go pulse"></span><span><span class="n mono">alice-scratch</span><span class="u">stopping · shutting down the guest</span></span><span class="mem"><b>2.0</b> / 8 GiB</span><span class="wait">up to 2 min</span><i class="m go" style="width:25%"></i></div>
         <div class="gh"><span class="dot on"></span>Running<span class="x">1</span></div>
-        <div class="r"><span class="dot on"></span><span><span class="n mono">alice-nix</span><span class="u">alice-nix.ws.example.com</span></span><span class="c">NixOS</span><span class="mem"><b>5.8</b> / 16 GiB</span><span class="btn">Open</span><i class="m" style="width:36%"></i></div>
+        <div class="r"><span class="dot on"></span><span><span class="n mono">alice-nix</span><span class="u">alice-nix.ws.example.com</span></span><span class="mem"><b>5.8</b> / 16 GiB</span><span class="btn">Open</span><i class="m" style="width:36%"></i></div>
       </section>
     </div>
   </div></div>
@@ -458,7 +458,7 @@ kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; 
       <div class="top"><span class="brand"><svg><use href="#mark"/></svg>workbench</span><span class="me">alice<span class="av">AL</span></span></div>
       <div class="solo"><div class="card">
         <h1>Sign in to <span class="mono">alice-scratch</span></h1>
-        <div class="err"><b><span class="mono">alice-scratch</span> is still starting.</b>Its agent isn't answering yet. A NixOS workspace takes longer on its first boot after an update.</div>
+        <div class="err"><b><span class="mono">alice-scratch</span> is still starting.</b>Its agent isn't answering yet: it takes longer on its first boot after an update.</div>
         <div class="acts"><span class="btn p">Try again</span><span class="btn q">Back to workspaces</span></div>
       </div></div>
     </div></div><figcaption>Still starting</figcaption></figure>
@@ -563,8 +563,8 @@ kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; 
       <div class="top"><span class="brand"><svg><use href="#mark"/></svg>workbench</span><span class="me"><span class="av">AL</span></span></div>
       <div class="bar"><b>Workspaces</b><span class="x">4</span><div class="chips"><span class="chip a">All</span><span class="chip">Running</span></div></div>
       <div class="gh"><span class="dot on"></span>Running<span class="x">2</span></div>
-      <div class="pr"><span class="dot on"></span><span><span class="n mono">alice</span><span class="sub">Ubuntu · 3.2 / 16 GiB</span></span><span class="btn p">Open</span><i class="m" style="width:20%"></i></div>
-      <div class="pr"><span class="dot on"></span><span><span class="n mono">alice-nix</span><span class="sub">NixOS · 5.8 / 16 GiB</span></span><span class="btn">Open and sign in</span><i class="m" style="width:36%"></i></div>
+      <div class="pr"><span class="dot on"></span><span><span class="n mono">alice</span><span class="sub">3.2 / 16 GiB</span></span><span class="btn p">Open</span><i class="m" style="width:20%"></i></div>
+      <div class="pr"><span class="dot on"></span><span><span class="n mono">alice-nix</span><span class="sub">5.8 / 16 GiB</span></span><span class="btn">Open and sign in</span><i class="m" style="width:36%"></i></div>
       <div class="gh"><span class="dot go"></span>Starting<span class="x">1</span></div>
       <div class="pr"><span class="dot go pulse"></span><span><span class="n mono">alice-scratch</span><span class="sub">booting</span></span><span class="btn">Open</span><i class="m go" style="width:25%"></i></div>
       <div class="gh"><span class="dot off"></span>Stopped<span class="x">1</span></div>
@@ -575,7 +575,7 @@ kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; 
       <div class="peek">
         <div><h2 class="mono">alice</h2><div class="st" style="margin-top:4px"><span class="dot on"></span>Running since Mon 09:12</div></div>
         <div class="note"><b>Update</b> A new app version is on the host. Restart to use it.</div>
-        <div class="kv"><span>Address</span><span class="mono">alice.ws.example.com</span><span>System</span><span>Ubuntu 24.04</span><span>Memory</span><span>3.2 of 16 GiB<span class="meter"><i style="width:20%"></i><b style="left:12.5%"></b></span></span><span>Disk</span><span>41 of 64 GiB</span></div>
+        <div class="kv"><span>Address</span><span class="mono">alice.ws.example.com</span><span>Memory</span><span>3.2 of 16 GiB<span class="meter"><i style="width:20%"></i><b style="left:12.5%"></b></span></span><span>Disk</span><span>41 of 64 GiB</span></div>
         <div class="stack">
           <span class="btn p"><span>Open alice<svg class="i"><use href="#open"/></svg></span></span>
           <span class="btn"><span><svg class="i"><use href="#key"/></svg>Sign in to app</span></span>

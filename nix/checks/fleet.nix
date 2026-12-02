@@ -220,7 +220,6 @@ let
           owner = "alice";
           node = "a";
           ip = "10.232.0.10";
-          os = "ubuntu";
           apps = [
             "hello"
             "t3code"
@@ -285,11 +284,8 @@ let
         && !(template ? environmentCommand)
         && !(template ? ownerCommand)
         && !(template ? socketGroup)
-        &&
-          lib.attrNames template.images == [
-            "nixos"
-            "ubuntu"
-          ]
+        && lib.hasSuffix "/nixos.qcow2" template.image
+        && !(template ? images)
         && template.limits.bootMemMiB == 2048;
       msg = "a node's template signs nothing and runs no command";
     }

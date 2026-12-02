@@ -29,7 +29,6 @@ const MAX_KEYS_BACK: usize = 2048;
 #[derive(Debug, Clone, Default)]
 pub struct CreateForm {
     pub name: String,
-    pub os: String,
     pub ssh_keys: String,
     pub memory_gib: String,
     pub disk_gib: String,
@@ -46,10 +45,9 @@ impl CreateForm {
         let keys = if keys.len() <= MAX_KEYS_BACK { keys } else { String::new() };
         let apps: Vec<&str> = self.apps.iter().take(16).map(String::as_str).collect();
         format!(
-            "/new?error={}&name={}&os={}&memory={}&disk={}&apps={}&node={}&keys={keys}",
+            "/new?error={}&name={}&memory={}&disk={}&apps={}&node={}&keys={keys}",
             encode(error),
             encode(&self.name.chars().take(64).collect::<String>()),
-            encode(&self.os.chars().take(16).collect::<String>()),
             encode(&self.memory_gib.chars().take(8).collect::<String>()),
             encode(&self.disk_gib.chars().take(8).collect::<String>()),
             encode(&apps.join(",").chars().take(256).collect::<String>()),
@@ -164,7 +162,6 @@ impl AppState {
         let r = Request {
             name: form.name.trim().to_owned(),
             owner: viewer.name.clone(),
-            os: form.os.clone(),
             ssh_authorized_keys: keys,
             max_memory: memory,
             disk_gib: disk,

@@ -92,7 +92,6 @@ pub async fn get_new() -> Result<(Snapshot, NewView), ServerFnError> {
 #[server(prefix = "/api", endpoint = "create")]
 pub async fn create(
     name: String,
-    os: String,
     #[server(default)] ssh_keys: String,
     memory_gib: String,
     disk_gib: String,
@@ -100,7 +99,7 @@ pub async fn create(
     #[server(default)] node: String,
 ) -> Result<(), ServerFnError> {
     let (state, viewer) = crate::server::request()?;
-    let form = crate::server::CreateForm { name, os, ssh_keys, memory_gib, disk_gib, apps, node };
+    let form = crate::server::CreateForm { name, ssh_keys, memory_gib, disk_gib, apps, node };
     state.create_action(&viewer, form).await
 }
 

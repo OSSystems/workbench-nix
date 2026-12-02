@@ -105,8 +105,6 @@ pub fn parse_ssh_keys(text: &str) -> Result<Vec<String>, String> {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Limits {
-    /// The guest systems offered.
-    pub os: Vec<String>,
     /// What every VM boots with.
     #[serde(rename = "bootMemMiB")]
     pub boot_mem_mib: i64,
@@ -215,7 +213,6 @@ pub fn quota_of(quotas: &BTreeMap<String, u32>, default: u32, user: &str) -> u32
 pub struct Request {
     pub name: String,
     pub owner: String,
-    pub os: String,
     pub ssh_authorized_keys: Vec<String>,
     #[serde(rename = "maxMemoryGiB")]
     pub max_memory: Ceiling,
@@ -235,9 +232,6 @@ impl Request {
     /// name is free need the host.
     pub fn check(&self, limits: &Limits) -> Result<(), String> {
         check_name(&self.owner, &self.name)?;
-        if !limits.os.contains(&self.os) {
-            return Err(format!("{:?} isn't a system this host offers.", self.os));
-        }
         let keys = parse_ssh_keys(&self.ssh_authorized_keys.join("\n"))?;
         if keys != self.ssh_authorized_keys {
             return Err("SSH keys must be one per entry.".into());
@@ -350,7 +344,6 @@ mod tests {
     #[test]
     fn requests_within_the_limits() {
         let limits = Limits {
-            os: vec!["ubuntu".into()],
             boot_mem_mib: 2048,
             max_memory: Ceiling::Size(16),
             host_memory_gib: 0,
@@ -361,7 +354,6 @@ mod tests {
         let ok = Request {
             name: "alice".into(),
             owner: "alice".into(),
-            os: "ubuntu".into(),
             ssh_authorized_keys: vec![KEY.into()],
             max_memory: Ceiling::Size(8),
             disk_gib: 64,
@@ -377,7 +369,6 @@ mod tests {
         assert!(Request { max_memory: Ceiling::Size(65), ..ok.clone() }.check(&hosts).is_err());
         assert_eq!(Request { apps: vec![], ..ok.clone() }.check(&limits), Ok(()), "no app at all");
         for bad in [
-            Request { os: "nixos".into(), ..ok.clone() },
             Request { max_memory: Ceiling::Size(1), ..ok.clone() },
             Request { max_memory: Ceiling::Size(17), ..ok.clone() },
             Request { disk_gib: 8, ..ok.clone() },
@@ -415,8 +406,7 @@ mod tests {
     /// A field the Nix modules misspell is refused, not dropped.
     #[test]
     fn limits_and_apps_refuse_unknown_fields() {
-        let limits =
-            serde_json::json!({"os": ["ubuntu"], "bootMemMiB": 2048, "maxMemoryGiB": 16, "maxDiskGiB": 64, "quota": 1});
+        let limits = serde_json::json!({"bootMemMiB": 2048, "maxMemoryGiB": 16, "maxDiskGiB": 64, "quota": 1});
         assert!(serde_json::from_value::<Limits>(limits.clone()).is_ok());
         let mut typo = limits;
         typo["maxMemroyGiB"] = 8.into();

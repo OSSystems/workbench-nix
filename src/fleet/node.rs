@@ -7,8 +7,8 @@
 //! |---|---|---|
 //! | `GET` | `/host` | memory, pools, the disks' file system, the version |
 //! | `GET` | `/workspaces` | every workspace, as `workbench status` collects it, with `booted.json` |
-//! | `PUT` | `/workspaces/<ws>` | makes it from a record: VM user, tap, seed and, unless for a move, disk |
-//! | `DELETE` | `/workspaces/<ws>` | stops it and deletes its disk, VM user, tap and seed |
+//! | `PUT` | `/workspaces/<ws>` | makes it from a record: VM user, tap and, unless for a move, disk |
+//! | `DELETE` | `/workspaces/<ws>` | stops it and deletes its disk, VM user and tap |
 //! | `POST` | `/workspaces/<ws>/start`, `stop`, `restart` | as `workbench start`, `stop` and `restart`; `?wait=1` until systemd is done |
 //! | `POST` | `/workspaces/<ws>/open-link` | the agent's `open-link` |
 //! | `GET` | `/workspaces/<ws>/console` | WebSocket to the shared serial console; `?viewer=<name>` |
@@ -335,8 +335,7 @@ impl HostNode {
         let dirs = self.dirs();
         let (all, unreadable) = self_service::every_config(&dirs);
         ensure!(unreadable.is_empty(), "configs the node can't read: {}", unreadable.join("; "));
-        let leftover = [Path::new(&t.state_dir).join(&r.name), paths.seed(&r.name)];
-        if all.iter().any(|c| c.name == r.name) || leftover.iter().any(|p| p.exists()) {
+        if all.iter().any(|c| c.name == r.name) || Path::new(&t.state_dir).join(&r.name).exists() {
             bail!(Status(StatusCode::CONFLICT, format!("{} is taken on this node", r.name)));
         }
         // The run-time half of this node's subnet: never its own address,

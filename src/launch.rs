@@ -471,16 +471,12 @@ fn virtiofsd_args(socket: &Path, dir: &Path) -> Vec<String> {
     args
 }
 
-/// Boots the workspace from firmware with its disk, the cloud-init seed of
-/// an Ubuntu guest, its tap, vsock, the shares and a serial console socket.
-/// Memory starts at the boot size and grows through virtio-mem.
+/// Boots the workspace from firmware with its disk, its tap, vsock, the
+/// shares and a serial console socket. Memory starts at the boot size and
+/// grows through virtio-mem.
 pub(crate) fn cloud_hypervisor_argv(c: &Config, host_cpus: u32) -> Vec<String> {
     let cpus = u32::try_from(c.cpus).unwrap_or(0);
     let path = |p: PathBuf| p.to_string_lossy().into_owned();
-    let mut disks = vec![Disk { path: path(c.disk()), ..Disk::default() }];
-    if !c.seed.is_empty() {
-        disks.push(Disk { path: c.seed.clone(), read_only: true, ..Disk::default() });
-    }
     Vm {
         binary: c.cloud_hypervisor.clone(),
         api_socket: path(c.api_socket()),
@@ -488,7 +484,7 @@ pub(crate) fn cloud_hypervisor_argv(c: &Config, host_cpus: u32) -> Vec<String> {
         cpus: if cpus == 0 || cpus > host_cpus { host_cpus } else { cpus },
         memory_mib: c.boot_mem_mib,
         hotplug_mib: (c.max_mem_mib() - c.boot_mem_mib).max(0),
-        disks,
+        disks: vec![Disk { path: path(c.disk()), ..Disk::default() }],
         nets: vec![Net { tap: c.tap.clone(), mac: c.mac.clone() }],
         vsock_cid: 3,
         vsock_socket: path(c.vsock()),
@@ -537,7 +533,7 @@ mod tests {
 
     #[test]
     fn cloud_hypervisor_args() {
-        let mut c = test_config();
+        let c = test_config();
         let argv = cloud_hypervisor_argv(&c, 16);
         assert_eq!(argv[0], c.cloud_hypervisor);
         let want: &[(&str, &[&str])] = &[
@@ -546,13 +542,7 @@ mod tests {
             ("--cpus", &["boot=16,max=16,nested=off"]),
             ("--memory", &["size=2048M,hotplug_method=virtio-mem,hotplug_size=14336M,shared=on"]),
             ("--balloon", &["free_page_reporting=on"]),
-            (
-                "--disk",
-                &[
-                    "path=/var/lib/workbench/alice-dev/disk.raw,image_type=raw",
-                    "path=/nix/store/x-seed.img,readonly=on,image_type=raw",
-                ],
-            ),
+            ("--disk", &["path=/var/lib/workbench/alice-dev/disk.raw,image_type=raw"]),
             ("--net", &["tap=wb0ae8000a,mac=02:00:0a:e8:00:0a"]),
             ("--vsock", &["cid=3,socket=/run/workbench/alice-dev/vm/vsock.sock"]),
             ("--serial", &["socket=/run/workbench/alice-dev/vm/serial.sock"]),
@@ -570,9 +560,6 @@ mod tests {
             assert_eq!(flag_values(&argv, flag), *values, "{flag}");
         }
         assert!(!argv.iter().any(|a| a == "--kernel"), "a firmware guest got a kernel");
-        c.os = "nixos".into();
-        c.seed = String::new();
-        assert_eq!(flag_values(&cloud_hypervisor_argv(&c, 16), "--disk"), want[5].1[..1], "a NixOS guest's disks");
     }
 
     #[test]
