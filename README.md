@@ -529,6 +529,13 @@ port 3773. It has no accounts: a browser gets in by following a one-time
 pairing link, made for the owner inside the guest. The module gives it the
 sign-in hook below, around `t3 auth pairing create`.
 
+T3 Code's desktop and phone apps reach it too, with nothing else to
+install: they can't sign on, so the front lets through what T3 Code checks
+itself, its bearer tokens and WebSocket tickets, and the discovery and
+token exchange before them (see `nativeClients` below). They pair with a
+one-time link, such as **Open on another device…**'s, whose QR code the
+phone scans.
+
 T3 Code caps its agents' memory at a share of the RAM the machine has when
 an agent starts. A workspace boots with its boot memory and grows on demand
 up to its most, so that cap would stop agents long before the VM's own
@@ -656,6 +663,22 @@ sudo workbench open-link alice t3code
 ```
 
 An app without the hook is opened at its address.
+
+An app with the hook and clients of its own that can't sign on, such as a
+desktop or phone app, says in `nativeClients` what they reach it with:
+paths reached before there is a credential, and the headers and query
+parameters that carry one. The front lets those requests through without
+single sign-on, and the app's own sign-in is then all that guards them:
+
+```nix
+services.workbench.fleet.apps.t3code.nativeClients = {
+  paths = [ "/.well-known/t3/environment" "/oauth/token" ];
+  headers = [ "authorization" ];
+  query = [ "wsTicket" ];
+};
+```
+
+That is T3 Code's, which the module sets.
 
 ## Development
 

@@ -515,6 +515,57 @@ async fn the_access_check() {
     assert_eq!(code, StatusCode::OK, "a declared one doesn't");
 }
 
+/// An app's own clients, which can't sign on, reach it with what the app
+/// checks itself, for no one named; anything else without single sign-on
+/// is signed in, a workspace there isn't too.
+#[tokio::test]
+async fn an_apps_own_clients() {
+    let _turn = TURN.lock().await;
+    let s = state(Fake::default());
+    let ask = |ws: &str, app: &str, method: &str, uri: &str, with: Option<(&str, &str)>| {
+        let mut r = Request::get("/authz")
+            .header("x-workbench-workspace", ws)
+            .header("x-workbench-app", app)
+            .header("x-workbench-method", method)
+            .header("x-workbench-uri", uri)
+            .header(header::COOKIE, "t3=1");
+        if let Some((k, v)) = with {
+            r = r.header(k, v);
+        }
+        r.body(Body::empty()).unwrap()
+    };
+    let bearer = Some(("authorization", "Bearer x"));
+    let (code, h, _) = send(authz_router(s.clone()), ask("alice", "t3code", "GET", "/api/auth/session", bearer)).await;
+    assert_eq!(code, StatusCode::OK);
+    assert_eq!(h["x-workbench-upstream"], "10.232.0.10:3773");
+    assert_eq!(h["x-workbench-cookie"], "t3=1");
+    assert!(!h.contains_key("x-workbench-user"), "no one named");
+    for (method, uri, with, why) in [
+        ("GET", "/.well-known/t3/environment", None, "its discovery"),
+        ("POST", "/oauth/token", None, "its token exchange"),
+        ("GET", "/ws?wsTicket=t", None, "a WebSocket's ticket"),
+        ("OPTIONS", "/api/auth/session", Some(("access-control-request-method", "GET")), "a preflight"),
+    ] {
+        let (code, _, _) = send(authz_router(s.clone()), ask("alice", "t3code", method, uri, with)).await;
+        assert_eq!(code, StatusCode::OK, "{why}");
+    }
+    for (ws, app, uri, with, why) in [
+        ("alice", "t3code", "/", None, "no credential"),
+        ("alice", "t3code", "/api/auth/session", Some(("authorization", "")), "an empty one"),
+        ("alice", "t3code", "/ws?wsTicket=", None, "an empty ticket"),
+        ("alice", "t3code", "/oauth/token/more", None, "only the path"),
+        ("alice", "herdr", "/", bearer, "an app without clients of its own"),
+        ("nobody", "t3code", "/api/auth/session", bearer, "a workspace there isn't"),
+    ] {
+        let (code, _, _) = send(authz_router(s.clone()), ask(ws, app, "GET", uri, with)).await;
+        assert_eq!(code, StatusCode::UNAUTHORIZED, "{why}");
+    }
+    let mut signed_on = ask("alice", "t3code", "GET", "/", bearer);
+    signed_on.headers_mut().insert(header::COOKIE, "_workbench_auth=bob".parse().unwrap());
+    let (code, _, _) = send(authz_router(s), signed_on).await;
+    assert_eq!(code, StatusCode::FORBIDDEN, "one signed on is checked as before");
+}
+
 /// A host that lets people make workspaces, its files in a directory of
 /// the test's.
 fn self_serve(made: Vec<Workspace>, outcome: Option<Outcome>) -> (tempfile::TempDir, Fake) {

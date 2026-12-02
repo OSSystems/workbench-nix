@@ -281,6 +281,60 @@ pub struct FrontSettings {
     /// Set when people make their own workspaces.
     #[serde(default)]
     pub self_service: Option<FrontSelfService>,
+    /// By app: its own clients, which can't sign on.
+    #[serde(default)]
+    pub native_clients: BTreeMap<String, NativeClients>,
+}
+
+/// An app's own clients, such as a desktop or phone app, which can't sign
+/// on: requests the app checks itself, which reach it without single
+/// sign-on.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NativeClients {
+    /// Paths reached before there is a credential: its discovery, its
+    /// token exchange.
+    #[serde(default)]
+    pub paths: Vec<String>,
+    /// Request headers that carry its credential, lowercase.
+    #[serde(default)]
+    pub headers: Vec<String>,
+    /// Query parameters that carry it, as WebSocket upgrades do.
+    #[serde(default)]
+    pub query: Vec<String>,
+}
+
+impl NativeClients {
+    /// Whether a request is the app's to check: a CORS preflight, which
+    /// carries no credential and shows nothing, one to a path of
+    /// `paths`, or one with a credential.
+    #[must_use]
+    pub fn lets_through(&self, method: &str, uri: &str, has_header: impl Fn(&str) -> bool) -> bool {
+        if method == "OPTIONS" && has_header("access-control-request-method") {
+            return true;
+        }
+        let (path, query) = uri.split_once('?').unwrap_or((uri, ""));
+        self.paths.iter().any(|p| p == path)
+            || self.headers.iter().any(|h| has_header(h))
+            || query.split('&').any(|kv| {
+                let (k, v) = kv.split_once('=').unwrap_or((kv, ""));
+                !v.is_empty() && self.query.iter().any(|q| q == k)
+            })
+    }
+
+    fn validate(&self, app: &str) -> anyhow::Result<()> {
+        for p in &self.paths {
+            ensure!(p.starts_with('/') && !p.contains(['?', '#', ' ']), "nativeClients.{app}: invalid path {p:?}");
+        }
+        for h in &self.headers {
+            let token = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
+            ensure!(!h.is_empty() && h.chars().all(token), "nativeClients.{app}: invalid header {h:?}");
+        }
+        for q in &self.query {
+            ensure!(!q.is_empty() && !q.contains(['&', '=', '#', ' ']), "nativeClients.{app}: invalid parameter {q:?}");
+        }
+        Ok(())
+    }
 }
 
 impl FrontSettings {
@@ -327,6 +381,13 @@ impl FrontSettings {
         }
         for a in &self.apps {
             ensure!(is_app_id(&a.id), "invalid app id {:?}", a.id);
+        }
+        for (app, clients) in &self.native_clients {
+            ensure!(
+                self.apps.iter().any(|a| a.id == *app && a.port.is_some()),
+                "nativeClients: no app {app:?} with a port"
+            );
+            clients.validate(app)?;
         }
         if !self.ssh.is_empty() {
             for path in [&self.ssh.keygen, &self.ssh.host_ca, &self.ssh.user_ca, &self.ssh.host_keys] {
@@ -461,6 +522,7 @@ pub(crate) mod tests {
                 environment_command: "/bin/true".into(),
                 owner_command: String::new(),
             }),
+            native_clients: BTreeMap::new(),
         }
     }
 
@@ -524,6 +586,13 @@ pub(crate) mod tests {
                 "environmentFiles": [],
                 "environmentCommand": "/path/to/workspace-env",
                 "ownerCommand": ""
+            },
+            "nativeClients": {
+                "t3code": {
+                    "paths": ["/.well-known/t3/environment", "/oauth/token"],
+                    "headers": ["authorization"],
+                    "query": ["wsTicket"]
+                }
             }
         }))
         .unwrap();
@@ -553,6 +622,43 @@ pub(crate) mod tests {
         lost.local_node = "c".into();
         assert!(lost.validate().is_err(), "a local node that isn't one");
         assert!(!is_subnet("10.232.0.0") && !is_subnet("10.232.01") && is_subnet("10.232.0"));
+    }
+
+    /// What an app's own clients reach it with.
+    #[test]
+    fn native_clients() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut documented = front_settings(dir.path());
+        documented.native_clients.insert(
+            "t3code".into(),
+            serde_json::from_value(serde_json::json!({
+                "paths": ["/.well-known/t3/environment", "/oauth/token"],
+                "headers": ["authorization"],
+                "query": ["wsTicket"]
+            }))
+            .unwrap(),
+        );
+        documented.validate().unwrap();
+        let t3 = &documented.native_clients["t3code"];
+        let has = |h: &str| h == "authorization";
+        assert!(t3.lets_through("GET", "/api/auth/session", has), "a credential");
+        assert!(!t3.lets_through("GET", "/api/auth/session", |_| false), "none");
+        assert!(
+            t3.lets_through("POST", "/oauth/token", |_| false) && !t3.lets_through("GET", "/oauth/token/x", |_| false)
+        );
+        assert!(
+            t3.lets_through("GET", "/ws?wsTicket=abc", |_| false)
+                && !t3.lets_through("GET", "/ws?wsTicket=", |_| false)
+        );
+        assert!(!t3.lets_through("GET", "/ws?xwsTicket=abc", |_| false));
+        assert!(t3.lets_through("OPTIONS", "/api/x", |h| h == "access-control-request-method"), "a preflight");
+        assert!(!t3.lets_through("OPTIONS", "/api/x", |_| false));
+        let mut odd = documented.clone();
+        odd.native_clients.insert("nope".into(), NativeClients::default());
+        assert!(odd.validate().is_err(), "an app the fleet hasn't");
+        let mut odd = documented.clone();
+        odd.native_clients.get_mut("t3code").unwrap().headers.push("Authorization".into());
+        assert!(odd.validate().is_err(), "headers are lowercase");
     }
 
     #[test]

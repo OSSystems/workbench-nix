@@ -48,6 +48,7 @@ let
       declared = "/etc/${wb.declaredDir}";
       apps = map wb.appConfig wb.appIds;
       defaultApps = lib.filter (id: fleet.apps.${id}.default) wb.appIds;
+      nativeClients = lib.filterAttrs (_: c: c != null) (lib.mapAttrs (_: a: a.nativeClients) fleet.apps);
       ssh = wb.sshCa;
     }
     # Its API on WireGuard, for the nodes on other machines.
@@ -98,6 +99,9 @@ let
         proxy_set_header Cookie $http_cookie;
         proxy_set_header X-Workbench-Workspace $workbench_ws;
         proxy_set_header X-Workbench-App $workbench_app;
+        # For an app's own clients, which can't sign on: what they ask.
+        proxy_set_header X-Workbench-Method $request_method;
+        proxy_set_header X-Workbench-Uri $request_uri;
         # Its answer carries the app's cookies, which may be a few KiB.
         proxy_buffer_size 16k;
         proxy_buffers 4 16k;

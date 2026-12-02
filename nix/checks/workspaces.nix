@@ -521,7 +521,7 @@ pkgs.testers.runNixOSTest {
         host.wait_for_unit("workbench-web.service")
         host.wait_until_succeeds("curl -sf https://${domain}/dex/.well-known/openid-configuration")
         host.wait_until_succeeds("curl -s -o /dev/null -w '%{http_code}' https://${domain}/ | grep -qx 302", timeout=120)
-        for target in ["https://${domain}/", url("alice") + "/", url("alice") + "/.well-known/t3/environment"]:
+        for target in ["https://${domain}/", url("alice") + "/", url("alice") + "/api/auth/session"]:
             out = client.succeed(f"curl -s -o /dev/null -w '%{{http_code}} %{{redirect_url}}' {target}")
             assert out.startswith("302 https://") and "/oauth2/start?rd=https://" in out, out
         # A workspace's own name leads to its panel, where its apps are.
@@ -634,6 +634,39 @@ pkgs.testers.runNixOSTest {
                 f"curl -sf -H 'Origin: {url(other)}' -H 'Cookie: _workbench_auth={admin}; {name}={cookies[owner][1]}' {url(other)}/api/auth/session"
             ))
             assert not state["authenticated"]
+
+    with subtest("T3 Code's own apps reach it with its credentials, without signing on"):
+        # As its desktop or phone app does with a one-time link.
+        link = host.succeed("workbench open-link alice").strip()
+        token = link.removeprefix(f"{url('alice')}/pair#token=")
+        about = json.loads(client.succeed(f"curl -sf {url('alice')}/.well-known/t3/environment"))
+        assert about["serverVersion"], about
+        exchanged = json.loads(client.succeed(
+            f"curl -sf {url('alice')}/oauth/token"
+            " --data-urlencode grant_type=urn:ietf:params:oauth:grant-type:token-exchange"
+            f" --data-urlencode subject_token={token}"
+            " --data-urlencode subject_token_type=urn:t3:params:oauth:token-type:environment-bootstrap"
+            " --data-urlencode requested_token_type=urn:ietf:params:oauth:token-type:access_token"
+        ))
+        bearer = f"-H 'Authorization: Bearer {exchanged['access_token']}'"
+        assert json.loads(client.succeed(f"curl -sf {bearer} {url('alice')}/api/auth/session"))["authenticated"]
+        ticket = json.loads(client.succeed(f"curl -sf -X POST {bearer} {url('alice')}/api/auth/websocket-ticket"))["ticket"]
+        # A WebSocket says its ticket, and T3 Code's protocol, in its query.
+        def upgrade(ticket):
+            return client.succeed(
+                "curl -s -o /dev/null -w '%{http_code}' --http1.1 -m 5"
+                " -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13'"
+                " -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ=='"
+                f" '{url('alice')}/ws?wsTicket={ticket}&orchestrationProtocol=2' || true"
+            ).strip()
+
+        assert upgrade(ticket) == "101"
+        assert upgrade("nope") == "401", "the app says no"
+        # Without one, single sign-on as before; with another's, the app
+        # says no, and the token is alice's workspace's only.
+        assert status_code(f"{url('alice')}/api/auth/session") == "302"
+        assert '"authenticated":true' not in client.succeed(f"curl -s -H 'Authorization: Bearer nope' {url('alice')}/api/auth/session")
+        assert '"authenticated":true' not in client.succeed(f"curl -s {bearer} {url('bob')}/api/auth/session")
 
     # A person's computer: a user of the client's, alice or bob, who runs
     # what they would in a terminal, without one.

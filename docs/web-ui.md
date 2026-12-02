@@ -101,6 +101,28 @@ names and the browser's cookies, and:
    cookie**, so code running in a workspace can't replay it against the UI
    or another workspace.
 
+**An app's own clients.** A desktop or phone app can't sign on: it has no
+browser to follow Keycloak's pages, nor the SSO cookie. An app whose
+`nativeClients` says how they reach it (T3 Code's does) lets them in with
+what the app checks itself. With nobody signed in, the answer is `200`,
+for no one named, when the request, as nginx passes its method and URI in
+`X-Workbench-Method` and `X-Workbench-Uri`, is
+
+- to one of its `paths`, reached before there is a credential: T3 Code's
+  discovery, `/.well-known/t3/environment`, and its token exchange,
+  `/oauth/token`, which takes a one-time link's token;
+- one with one of its `headers` or `query` parameters, not empty: T3
+  Code's `Authorization`, a bearer or DPoP-bound token, and `wsTicket`, a
+  WebSocket's;
+- a CORS preflight, `OPTIONS` with `Access-Control-Request-Method`, which
+  carries no credential and shows nothing.
+
+Anything else is `401`, as is such a request for a workspace or an app
+there isn't, which no one here may tell apart. The app's own sign-in is
+then all that guards those requests; one with the SSO cookie is decided
+as above. A one-time link is made only for those who may use the
+workspace, so a client's credential comes from one of them.
+
 The app's answers can't set a cookie for the whole domain either: nginx
 makes every `Domain` its host's, so a workspace's app can't put an SSO
 cookie of its choosing in a browser that way. Script in the app still can,
@@ -431,6 +453,8 @@ copies a credential:
 **Open on another device…** asks for the same link as data, for a dialog
 with its QR code and the link to copy: it works once, and whoever has it
 gets in. It needs JavaScript; without, the menu item leads to the open page.
+A phone's browser signs on, and T3 Code's phone app, which can't, reaches
+it as one of its own clients.
 
 The `GET` of `/w/<ws>/open/<app>` is a page with one button. It opens
 nothing, so link previews don't spend links. An app without
@@ -974,6 +998,12 @@ business; the module knows neither.
   `t3 serve` and `t3 auth pairing create --json`: t3code-nix's NixOS
   module is for a shared host, one server per person.
 - An app can't use paths under `/oauth2/`: oauth2-proxy has them.
+- An app's own clients get in with what the app checks itself: anyone on
+  the network reaches the app's sign-in, and a T3 Code session, 30 days
+  long, outlives its person's access to the workspace. The workbench
+  doesn't revoke T3 Code's sessions when someone leaves; T3 Code's
+  settings, and `t3 auth session revoke`, do. A workspace made at run time
+  is stopped all the same when its owner leaves.
 - A device's credential stands in for single sign-on for up to 7 days
   after the person last signed in to the UI: someone removed from the
   directory, or from a group, keeps the way in from a terminal, with the

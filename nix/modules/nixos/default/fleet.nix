@@ -66,6 +66,16 @@ let
       export T3CODE_HOME=$HOME/.t3
       ${t3} auth pairing create --base-url "$APP_URL" --label workbench --json | ${lib.getExe pkgs.jq} -er .pairUrl
     '';
+    # Its desktop and phone apps pair with a one-time link, then send a
+    # bearer token (or a DPoP-bound one), and a ticket for each WebSocket.
+    nativeClients = {
+      paths = [
+        "/.well-known/t3/environment"
+        "/oauth/token"
+      ];
+      headers = [ "authorization" ];
+      query = [ "wsTicket" ];
+    };
   };
 
   # A tool that updates itself, refusing to: the workspace has the host's
@@ -204,6 +214,42 @@ let
           else. Null for an app without a sign-in of its own: opening it is
           all it takes.
         '';
+      };
+      nativeClients = mkOption {
+        default = null;
+        description = ''
+          For an app with a port and a sign-in of its own: its own
+          clients, such as a desktop or phone app, which can't sign on.
+          The front lets the requests the app checks itself through
+          without single sign-on: those to `paths`, those with one of
+          `headers` or `query`, and CORS preflights. The app's own sign-in
+          is then all that guards them. Null for none: every request signs
+          on.
+        '';
+        type = types.nullOr (
+          types.submodule {
+            options = {
+              paths = mkOption {
+                type = types.listOf types.str;
+                default = [ ];
+                example = [ "/.well-known/t3/environment" ];
+                description = "Paths its clients reach before they have a credential: its discovery, its token exchange.";
+              };
+              headers = mkOption {
+                type = types.listOf types.str;
+                default = [ ];
+                example = [ "authorization" ];
+                description = "Request headers, lowercase, that carry its credential.";
+              };
+              query = mkOption {
+                type = types.listOf types.str;
+                default = [ ];
+                example = [ "wsTicket" ];
+                description = "Query parameters that carry it, as WebSocket upgrades do.";
+              };
+            };
+          }
+        );
       };
       packages = mkOption {
         type = types.listOf types.package;
