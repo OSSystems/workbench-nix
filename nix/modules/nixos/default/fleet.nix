@@ -455,8 +455,8 @@ in
         type = types.bool;
         default = false;
         description = ''
-          Whether each T3 Code thread in an Ubuntu workspace whose owner has
-          `sudo` runs in a root of its own: an overlay of `threads.base` on
+          Whether each T3 Code thread in a workspace whose owner has `sudo`
+          runs in a root of its own: an overlay of `threads.base` on
           the guest's disk, with the guest's homes, store and /tmp, so
           threads install packages, even conflicting ones, apart. The VM is
           still the boundary: a thread is no sandbox. Takes effect when a

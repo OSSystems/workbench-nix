@@ -110,6 +110,20 @@ in
   security.sudo.wheelNeedsPassword = lib.mkDefault false;
   documentation.nixos.enable = lib.mkDefault false;
 
+  # T3 threads, where the host shares them at config/app/threads: the
+  # owner runs wb-thread-exec as root, with the descriptor that carries
+  # their environment, and in their own terminal. /etc/wb/threads tells
+  # wb-thread-exec the guest is set up; a policy file the host no longer
+  # shares is no policy.
+  security.sudo.extraConfig = lib.mkAfter ''
+    Defaults!/nix/store/*-wb-thread-exec/bin/wb-thread-exec closefrom_override, !use_pty
+    %wheel ALL=(root) NOPASSWD: /nix/store/*-wb-thread-exec/bin/wb-thread-exec
+  '';
+  environment.etc = {
+    "wb/threads".text = "T3 threads run in roots of their own, through wb-thread-exec.\n";
+    "t3code/policy.json".source = "${app}/threads/t3code-policy.json";
+  };
+
   # The host signs a host key for the workspace's address, and the keys of
   # the person it is for; the owner's keys from the Nix configuration work
   # as well.
