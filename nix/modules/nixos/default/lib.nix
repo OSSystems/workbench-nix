@@ -151,8 +151,8 @@ rec {
   # T3 threads in roots of their own, which the guest finds at
   # config/app/threads: wb-thread-exec, the shell and agents T3 Code runs
   # through it, and the policy that points T3 Code at those agents, which
-  # Ubuntu guests link to. T3 Code's own wrapper puts its codex first on
-  # the PATH; a policy file the host no longer shares is no policy.
+  # guests link to. T3 Code's own wrapper puts its codex first on the
+  # PATH; a policy file the host no longer shares is no policy.
   threadExec = pkgs.callPackage ../../../packages/wb-thread-exec { inherit (fleet.threads) base; };
   threadExecRule = "/nix/store/*-wb-thread-exec/bin/wb-thread-exec";
   threadsDir = "/run/workspace/config/app/threads";
@@ -477,7 +477,7 @@ rec {
     name: ws:
     let
       gateway = "${subnet}.1";
-      packages = packagesOf name ws.extraPackages ws.apps (ws.os == "ubuntu" && ws.sudo);
+      packages = packagesOf name ws.extraPackages ws.apps ws.sudo;
       closure = pkgs.closureInfo {
         rootPaths = [
           packages

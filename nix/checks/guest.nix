@@ -54,4 +54,10 @@ assert
   == "/run/workspace/config/ssh/principals/%u";
 assert lib.hasInfix "HostCertificate /run/workspace/secrets/ssh-host/"
   config.services.openssh.extraConfig;
+assert lib.hasInfix "%wheel ALL=(root) NOPASSWD: /nix/store/*-wb-thread-exec/bin/wb-thread-exec"
+  config.security.sudo.extraConfig;
+assert config.environment.etc ? "wb/threads";
+assert
+  config.environment.etc."t3code/policy.json".source
+  == "/run/workspace/config/app/threads/t3code-policy.json";
 pkgs.writeText "guest" (builtins.unsafeDiscardStringContext config.system.build.toplevel.drvPath)
