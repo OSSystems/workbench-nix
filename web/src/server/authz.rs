@@ -2,7 +2,8 @@
 //! UI lets use the workspace reach its apps, at the address the answer
 //! names, and an app gets the browser's cookies without the single sign-on
 //! one, so code in a workspace cannot replay it against the UI or another
-//! workspace.
+//! workspace. An app's own clients, which can't sign on, reach it with
+//! what the app checks itself.
 
 use std::time::{Duration, Instant};
 
@@ -21,8 +22,9 @@ use super::{AppState, Identity, lock};
 /// is made for every request.
 const CACHE_FOR: Duration = Duration::from_secs(10);
 
-/// `GET /authz`, with the workspace in `X-Workbench-Workspace` and the app
-/// in `X-Workbench-App`.
+/// `GET /authz`, with the workspace in `X-Workbench-Workspace`, the app in
+/// `X-Workbench-App`, and the request's method and URI, for the app's own
+/// clients, in `X-Workbench-Method` and `X-Workbench-Uri`.
 pub async fn handle(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let header = |k: &str| headers.get(k).and_then(|v| v.to_str().ok()).unwrap_or_default();
     let (name, app) = (header("x-workbench-workspace"), header("x-workbench-app"));
@@ -33,7 +35,9 @@ pub async fn handle(State(state): State<AppState>, headers: HeaderMap) -> Respon
         Ok(who) => who,
         Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, format!("{e:#}")).into_response(),
     };
-    let Some(viewer) = state.viewer(&who.user, &who.groups) else { return StatusCode::UNAUTHORIZED.into_response() };
+    let Some(viewer) = state.viewer(&who.user, &who.groups) else {
+        return native_client(&state, &headers, name, app, &theirs).await;
+    };
     let mut out = HeaderMap::new();
     if let Ok(v) = HeaderValue::from_str(&viewer.name) {
         out.insert("x-workbench-user", v);
@@ -51,24 +55,65 @@ pub async fn handle(State(state): State<AppState>, headers: HeaderMap) -> Respon
     if moving(&state, name) {
         return (StatusCode::FORBIDDEN, refused).into_response();
     }
+    // The UI's page for a workspace without the app tells the two apart.
+    let Some(upstream) = upstream(&state, &c, app).await else {
+        return (StatusCode::FORBIDDEN, refused).into_response();
+    };
+    pass(out, &upstream, &theirs)
+}
+
+/// A request without single sign-on, from a client of the app's own that
+/// can't sign on, such as its desktop or phone app: one the app checks
+/// itself, as its settings in `nativeClients` say, reaches it, for no one
+/// named. Any other is signed in, as is one for a workspace or an app
+/// there isn't, which no one here may tell apart.
+async fn native_client(state: &AppState, headers: &HeaderMap, name: &str, app: &str, theirs: &[u8]) -> Response {
+    let header = |k: &str| headers.get(k).and_then(|v| v.to_str().ok()).unwrap_or_default();
+    let has = |k: &str| headers.get(k).is_some_and(|v| !v.is_empty());
+    let checked_by_the_app = state
+        .backend
+        .fleet()
+        .settings
+        .native_clients
+        .get(app)
+        .is_some_and(|clients| clients.lets_through(header("x-workbench-method"), header("x-workbench-uri"), has));
+    if !checked_by_the_app {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let Ok(c) = state.backend.config(name) else { return StatusCode::UNAUTHORIZED.into_response() };
+    if moving(state, name) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    match upstream(state, &c, app).await {
+        Some(upstream) => pass(HeaderMap::new(), &upstream, theirs),
+        None => StatusCode::UNAUTHORIZED.into_response(),
+    }
+}
+
+/// Where nginx proxies `app` of the workspace `c`: none for an app it
+/// doesn't run, or one without an address, which has nothing here to
+/// reach.
+async fn upstream(state: &AppState, c: &Config, app: &str) -> Option<String> {
     // An app the record no longer has opens while the VM that runs still
     // has it, as a state a second old at most says, so it goes with the
     // restart: without one, it is refused. Only an app the last list saw
     // run, or any before the first list, asks for one.
-    let mut reachable = state.backend.reachable(&c);
+    let mut reachable = state.backend.reachable(c);
     let ran = reachable.iter().any(|a| a.id == app) || !state.collected().await;
     if !c.apps.iter().any(|a| a.id == app) && ran {
-        reachable = if state.refresh().await { state.backend.reachable(&c) } else { c.apps.clone() };
+        reachable = if state.refresh().await { state.backend.reachable(c) } else { c.apps.clone() };
     }
-    // The UI's page for a workspace without the app tells the two apart.
-    // An app without an address has nothing here to reach.
-    let Some(port) = reachable.into_iter().find(|a| a.id == app).and_then(|a| a.port) else {
-        return (StatusCode::FORBIDDEN, refused).into_response();
-    };
-    if let Ok(v) = HeaderValue::from_str(&format!("{}:{port}", c.ip)) {
+    let port = reachable.into_iter().find(|a| a.id == app).and_then(|a| a.port)?;
+    Some(format!("{}:{port}", c.ip))
+}
+
+/// The answer that lets a request through to `upstream`, with the app's
+/// cookies.
+fn pass(mut out: HeaderMap, upstream: &str, theirs: &[u8]) -> Response {
+    if let Ok(v) = HeaderValue::from_str(upstream) {
         out.insert("x-workbench-upstream", v);
     }
-    if let Ok(v) = HeaderValue::from_bytes(&theirs) {
+    if let Ok(v) = HeaderValue::from_bytes(theirs) {
         out.insert("x-workbench-cookie", v);
     }
     (StatusCode::OK, out).into_response()
