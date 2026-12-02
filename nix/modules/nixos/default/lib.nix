@@ -185,18 +185,7 @@ rec {
         shim wb-claude claude
         shim wb-codex codex
         # The owner's shell, as the guest's accounts or the thread's say.
-        cat > $out/bin/wb-shell <<'EOF'
-        #!${pkgs.runtimeShell}
-        shell=/bin/sh
-        while IFS=: read -r _ _ uid _ _ _ login; do
-          if [ "$uid" = "$UID" ]; then
-            shell=$login
-            break
-          fi
-        done </etc/passwd
-        exec ${lib.getExe threadExec} "$shell" "$@"
-        EOF
-        chmod +x $out/bin/wb-shell
+        shim wb-shell --shell
         cp $policyPath $out/t3code-policy.json
         ${lib.optionalString (fleet.package != null) ''
           HOME=$TMPDIR ${lib.getExe' fleet.package "t3"} policy check $out/t3code-policy.json >/dev/null
