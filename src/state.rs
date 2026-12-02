@@ -161,7 +161,6 @@ async fn probe(dirs: &[PathBuf], state_root: &Path, name: String, u: UnitInfo) -
         ws.owner.clone_from(&c.owner);
         ws.url.clone_from(&c.url);
         ws.ip.clone_from(&c.ip);
-        ws.os.clone_from(&c.os);
         disk = c.disk();
         ws.boot_memory_bytes = c.boot_mem_mib * MIB;
         ws.max_memory_bytes = c.max_mem_mib() * MIB;

@@ -17,7 +17,7 @@ let
     allowedEndpoints = "services.workbench.fleet.allowedEndpoints";
     image = "services.workbench.fleet.image";
     imageFormat = "services.workbench.fleet.imageFormat";
-    nixos = "services.workbench.fleet.nixos";
+    nixos = "services.workbench.fleet.image and services.workbench.fleet.imageFormat";
     "memory.bootMiB" = "services.workbench.fleet.memory.bootMiB";
     "memory.maxGiB" = "services.workbench.fleet.memory.maxGiB";
     "memory.reservePercent" = "services.workbench.node.memory.reservePercent";

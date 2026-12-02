@@ -45,6 +45,15 @@ pub fn is_user_name(name: &str) -> bool {
         && b.iter().all(|&c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, b'_' | b'.' | b'-'))
 }
 
+/// Refuses the guest system a config or record from before workspaces were
+/// NixOS-only names, unless it is NixOS.
+pub fn check_legacy_os(os: &str) -> Result<(), String> {
+    match os {
+        "" | "nixos" => Ok(()),
+        os => Err(format!("guest system {os:?}: Ubuntu guests are no longer supported, workspaces are NixOS")),
+    }
+}
+
 /// A workspace's state, as people see it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -135,8 +144,6 @@ pub struct Workspace {
     pub url: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub ip: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub os: String,
     pub state: State,
     /// When it entered the state it shows.
     #[serde(default, skip_serializing_if = "Option::is_none")]

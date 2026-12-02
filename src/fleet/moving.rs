@@ -104,6 +104,7 @@ impl Fleet {
         if r.is_moving() {
             return Ok(Some((r, false)));
         }
+        r.check_os().map_err(refuse)?;
         let paths = self.paths();
         let (to, ip) = if paths.move_request(name).exists() {
             let raw = read_theirs(&paths.move_request(name)).context("the request")?;

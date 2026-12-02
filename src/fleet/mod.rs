@@ -518,7 +518,7 @@ pub(crate) mod tests {
                 "hostKeys": "/var/lib/workbench/ssh/hosts"
             },
             "selfService": {
-                "limits": { "os": ["ubuntu"], "bootMemMiB": 2048, "maxMemoryGiB": 16, "maxDiskGiB": 128, "quota": 1 },
+                "limits": { "bootMemMiB": 2048, "maxMemoryGiB": 16, "maxDiskGiB": 128, "quota": 1 },
                 "apps": ["t3code"],
                 "secretsRoot": "/var/lib/workbench-secrets",
                 "environmentFiles": [],
@@ -530,7 +530,7 @@ pub(crate) mod tests {
         documented.validate().unwrap();
         let declared: workbench_model::fleet::Record = serde_json::from_value(serde_json::json!({
             "name": "alice", "owner": "alice", "node": "a", "ip": "10.232.0.10",
-            "os": "ubuntu", "apps": ["t3code"], "maxMemoryGiB": 16, "diskGiB": 64,
+            "apps": ["t3code"], "maxMemoryGiB": 16, "diskGiB": 64,
             "sshAuthorizedKeys": ["ssh-ed25519 AAAA"],
             "secretsDir": "/var/lib/workbench-secrets/alice",
             "environmentFiles": ["/run/secrets/llm.env"]

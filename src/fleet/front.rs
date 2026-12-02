@@ -195,9 +195,6 @@ impl Fleet {
         ws.owner.clone_from(&r.owner);
         ws.url = if ws.configured { self.settings.url(&r.name) } else { String::new() };
         ws.ip.clone_from(&r.ip);
-        if !r.os.is_empty() {
-            ws.os.clone_from(&r.os);
-        }
         ws.self_service = !r.declared;
         ws.node.clone_from(&r.node);
         ws.owner_left = left_marker(&self.state_root(), &r.name).exists();
@@ -249,12 +246,12 @@ impl Fleet {
     pub fn config(&self, name: &str) -> anyhow::Result<Config> {
         let r = self.record(name)?;
         anyhow::ensure!(!r.owner.is_empty(), "{name} was removed from the configuration");
+        r.check_os().map_err(anyhow::Error::msg)?;
         Ok(Config {
             name: r.name.clone(),
             owner: r.owner.clone(),
             url: self.settings.url(&r.name),
             ip: r.ip.clone(),
-            os: r.os.clone(),
             apps: self.settings.apps_of(&r.apps),
             self_service: !r.declared,
             ..Config::default()
@@ -322,6 +319,7 @@ impl Fleet {
         if r.owner.is_empty() {
             return Err(format!("{name} was removed from the configuration"));
         }
+        r.check_os()?;
         self.answer(&r).await.map_err(|e| format!("{e:#}"))
     }
 

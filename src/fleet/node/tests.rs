@@ -237,7 +237,6 @@ fn a_node_deletes_what_it_made() {
         owner: "alice".into(),
         node: "a".into(),
         ip: "10.232.0.254".into(),
-        os: "nixos".into(),
         max_memory: workbench_model::memory::Ceiling::Size(8),
         disk_gib: 16,
         ..Record::default()

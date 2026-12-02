@@ -46,15 +46,13 @@ pub struct Config {
     pub virtiofsd: String,
     pub qemu_img: String,
     pub firmware: String,
-    /// The guest's: `ubuntu`, set up by cloud-init from `seed`, its `NoCloud`
-    /// disk, or `nixos`, set up by `workbench.nixosModules.guest` from the
-    /// config share.
+    /// Read and refused but for `nixos`: a config written when workspaces
+    /// could be Ubuntu has it.
+    #[serde(skip_serializing)]
     pub os: String,
-    /// The OS image a new disk is made from.
+    /// The NixOS image a new disk is made from.
     pub image: String,
     pub image_format: String,
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub seed: String,
     #[serde(rename = "diskGiB")]
     pub disk_gib: i64,
 
@@ -216,16 +214,7 @@ impl Config {
             "agent must be a clean absolute path without commas"
         );
         self.ssh.validate()?;
-        match self.os.as_str() {
-            "ubuntu" => {
-                ensure!(
-                    is_clean_path(&self.seed),
-                    "an Ubuntu guest needs a seed: a clean absolute path without commas"
-                );
-            }
-            "nixos" => ensure!(self.seed.is_empty(), "a NixOS guest takes no cloud-init seed"),
-            os => bail!("unknown guest OS {os:?}"),
-        }
+        workbench_model::check_legacy_os(&self.os).map_err(anyhow::Error::msg)?;
         for f in &self.environment_files {
             ensure!(f.starts_with('/'), "environment file {f:?} must be absolute");
         }
@@ -470,10 +459,9 @@ pub(crate) mod tests {
             virtiofsd: "/nix/store/x-virtiofsd/bin/virtiofsd".into(),
             qemu_img: "/nix/store/x-qemu/bin/qemu-img".into(),
             firmware: "/nix/store/x-ovmf/FV/CLOUDHV.fd".into(),
-            os: "ubuntu".into(),
-            image: "/nix/store/x-ubuntu.img".into(),
+            os: String::new(),
+            image: "/nix/store/x-nixos.qcow2".into(),
             image_format: "qcow2".into(),
-            seed: "/nix/store/x-seed.img".into(),
             disk_gib: 64,
             cpus: 0,
             boot_mem_mib: 2048,
@@ -517,10 +505,6 @@ pub(crate) mod tests {
     fn validation() {
         type Change = fn(&mut Config);
         test_config().validate().unwrap();
-        let mut nixos = test_config();
-        nixos.os = "nixos".into();
-        nixos.seed = String::new();
-        nixos.validate().unwrap();
         let changes: &[(&str, Change)] = &[
             ("uppercase name", |c| c.name = "Alice".into()),
             ("name too long", |c| c.name = "a".repeat(29)),
@@ -530,7 +514,7 @@ pub(crate) mod tests {
             ("root VM user", |c| c.user = "root".into()),
             ("relative state dir", |c| c.state_dir = "var/lib/x".into()),
             ("comma in disk path", |c| c.state_dir = "/var/lib/a,b".into()),
-            ("unclean path", |c| c.seed = "/nix/store/../etc/shadow".into()),
+            ("unclean path", |c| c.image = "/nix/store/../etc/shadow".into()),
             ("trailing slash", |c| c.image = "/nix/store/x/".into()),
             ("root as state dir", |c| c.state_dir = "/".into()),
             ("huge disk", |c| c.disk_gib = 9_000_000_000),
@@ -545,9 +529,8 @@ pub(crate) mod tests {
             ("bad gateway", |c| c.gateway = "host".into()),
             ("bad nameserver", |c| c.nameservers = vec!["dns.example".into()]),
             ("two keys in one", |c| c.ssh_authorized_keys = vec!["ssh-ed25519 A\nssh-ed25519 B".into()]),
+            ("ubuntu", |c| c.os = "ubuntu".into()),
             ("unknown os", |c| c.os = "arch".into()),
-            ("ubuntu without seed", |c| c.seed = String::new()),
-            ("nixos with seed", |c| c.os = "nixos".into()),
             ("same vsock ports", |c| c.agent_port = c.control_port),
             ("app id", |c| c.apps[0].id = "t3-code".into()),
             ("app port 0", |c| c.apps[0].port = Some(0)),
@@ -594,6 +577,22 @@ pub(crate) mod tests {
         assert_eq!((c.packages.as_str(), c.apps.len(), c.legacy_app_port), ("/nix/store/x-packages", 0, 3773));
         let again = serde_json::to_value(&c).unwrap();
         assert!(again.get("appPort").is_none() && again.get("app").is_none(), "{again}");
+    }
+
+    /// A config written when workspaces could be Ubuntu: a NixOS one loads,
+    /// and is written again without its system; an Ubuntu one is refused.
+    #[test]
+    fn configs_with_a_system() {
+        let with = |os: &str| {
+            let mut v = serde_json::to_value(test_config()).unwrap();
+            v["os"] = os.into();
+            parse(&serde_json::to_vec(&v).unwrap())
+        };
+        let nixos = with("nixos").unwrap();
+        assert_eq!(nixos.os, "nixos");
+        assert!(serde_json::to_value(&nixos).unwrap().get("os").is_none(), "written again without it");
+        let ubuntu = with("ubuntu").unwrap_err().to_string();
+        assert!(ubuntu.contains("Ubuntu guests are no longer supported"), "{ubuntu}");
     }
 
     /// `auto` grows to the host's memory, in whole 128 MiB.

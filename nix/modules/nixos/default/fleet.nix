@@ -56,13 +56,9 @@ let
       export T3CODE_AGENT_SLICE_MEMORY_POLICY=host-managed
     ''
     # Its terminals and project scripts, in their thread's root.
-    + lib.optionalString fleet.threads.enable ''
-      if [ -e ${wb.threadsDir} ]; then
-        export SHELL=${wb.threadsDir}/bin/wb-shell
-        export T3CODE_TERMINAL_SHELL=$SHELL
-      fi
-    ''
     + ''
+      export SHELL=${wb.threadsDir}/bin/wb-shell
+      export T3CODE_TERMINAL_SHELL=$SHELL
       exec ${t3} serve --host 0.0.0.0 --port "$APP_PORT"
     '';
     openLink = ''
@@ -248,19 +244,6 @@ let
           example = "alice";
           description = "The person the workspace is for: the guest user, named after their directory (LDAP) uid. The app runs as this user.";
         };
-        os = mkOption {
-          type = types.enum [
-            "ubuntu"
-            "nixos"
-          ];
-          default = "ubuntu";
-          description = ''
-            Guest operating system. `ubuntu` is set up by cloud-init and
-            runs the app from the node's store. `nixos` is a NixOS the owner
-            rebuilds from /etc/nixos, with its own store the app's closure is
-            copied into; it needs `sudo`.
-          '';
-        };
         ip = mkOption {
           type = types.str;
           example = "10.232.0.10";
@@ -269,11 +252,6 @@ let
             `.2` to `.127`: the upper half is for workspaces made at run
             time. The front proxies the workspace's apps to it.
           '';
-        };
-        sudo = mkOption {
-          type = types.bool;
-          default = true;
-          description = "Passwordless sudo for the owner inside the guest.";
         };
         diskGiB = mkOption {
           type = types.ints.positive;
@@ -363,6 +341,24 @@ let
   };
 in
 {
+  imports = [
+    (lib.mkRenamedOptionModule
+      [ "services" "workbench" "fleet" "nixos" "image" ]
+      [ "services" "workbench" "fleet" "image" ]
+    )
+    (lib.mkRenamedOptionModule
+      [ "services" "workbench" "fleet" "nixos" "imageFormat" ]
+      [ "services" "workbench" "fleet" "imageFormat" ]
+    )
+    (lib.mkRemovedOptionModule [
+      "services"
+      "workbench"
+      "fleet"
+      "threads"
+      "enable"
+    ] "Every workspace's T3 Code threads run in roots of their own.")
+  ];
+
   options.services.workbench.fleet = {
     vmkitSource = mkOption {
       type = types.path;
@@ -418,12 +414,12 @@ in
     };
     image = mkOption {
       type = types.path;
-      default = pkgs.fetchurl {
-        url = "https://cloud-images.ubuntu.com/releases/noble/release-20261017/ubuntu-24.04-server-cloudimg-amd64.img";
-        hash = "sha256-BOjyRhoWpE54o3AoRHHylhbN2brxiT3yWAe3H5hbbJQ=";
-      };
-      defaultText = lib.literalMD "the Ubuntu 24.04 cloud image of 2026-10-17";
-      description = "OS image a new Ubuntu workspace disk is made from.";
+      default = "${wb.nixosImage}/nixos.qcow2";
+      defaultText = lib.literalMD "a NixOS of the node's nixpkgs with `nixosModules.guest`";
+      description = ''
+        Image a new workspace disk is made from. It must boot
+        `nixosModules.guest`; the owner's flake replaces its system after.
+      '';
     };
     imageFormat = mkOption {
       type = types.enum [
@@ -432,45 +428,19 @@ in
       ];
       default = "qcow2";
     };
-    nixos = {
-      image = mkOption {
-        type = types.path;
-        default = "${wb.nixosImage}/nixos.qcow2";
-        defaultText = lib.literalMD "a NixOS of the node's nixpkgs with `nixosModules.guest`";
-        description = ''
-          Image a new NixOS workspace disk is made from. It must boot
-          `nixosModules.guest`; the owner's flake replaces its system after.
-        '';
-      };
-      imageFormat = mkOption {
-        type = types.enum [
-          "qcow2"
-          "raw"
-        ];
-        default = "qcow2";
-      };
-    };
     threads = {
-      enable = mkOption {
-        type = types.bool;
-        default = false;
-        description = ''
-          Whether each T3 Code thread in a workspace whose owner has `sudo`
-          runs in a root of its own: an overlay of `threads.base` on
-          the guest's disk, with the guest's homes, store and /tmp, so
-          threads install packages, even conflicting ones, apart. The VM is
-          still the boundary: a thread is no sandbox. Takes effect when a
-          workspace next starts.
-        '';
-      };
       base = mkOption {
         type = types.package;
         default = pkgs.callPackage ../../../packages/thread-base.nix { };
         defaultText = lib.literalMD "an Ubuntu 24.04 with apt, sudo, git, curl, build-essential and python3";
         description = ''
-          The squashfs a new thread's root starts from, read-only: an
-          Ubuntu that starts no service. A thread keeps the one it started
-          with, in the guest; new ones start from this.
+          The squashfs a new T3 Code thread's root starts from, read-only:
+          an Ubuntu that starts no service. Each thread runs in a root of
+          its own, an overlay of its base on the guest's disk, with the
+          guest's homes, store and /tmp, so threads install packages, even
+          conflicting ones, apart. The VM is still the boundary: a thread
+          is no sandbox. A thread keeps the base it started with, in the
+          guest; new ones start from this.
         '';
       };
     };
@@ -689,10 +659,6 @@ in
               "services.workbench.fleet.workspaces.${name}.ip: an address in ${fleet.nodes.${ws.node}.subnet}.2-127, the lower half of node ${ws.node}'s subnet; the rest are for workspaces made at run time."
             else
               "services.workbench.fleet.workspaces.${name}.node: ${ws.node} isn't one of services.workbench.fleet.nodes.";
-        }) fleet.workspaces
-        ++ lib.mapAttrsToList (name: ws: {
-          assertion = ws.os == "nixos" -> ws.sudo;
-          message = "services.workbench.fleet.workspaces.${name}: a NixOS workspace needs sudo; its owner rebuilds the system.";
         }) fleet.workspaces;
     })
   ];

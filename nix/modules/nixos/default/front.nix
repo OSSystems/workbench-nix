@@ -207,6 +207,16 @@ let
   };
 in
 {
+  imports = [
+    (lib.mkRemovedOptionModule [
+      "services"
+      "workbench"
+      "front"
+      "selfService"
+      "os"
+    ] "Every workspace is NixOS.")
+  ];
+
   options.services.workbench.front = {
     enable = lib.mkEnableOption ''
       the fleet's front: the web UI at `https://<domain>`, single sign-on in
@@ -273,19 +283,6 @@ in
         type = types.ints.unsigned;
         default = 1;
         description = "How many workspaces a person may make, unless an admin sets theirs in the web UI.";
-      };
-      os = mkOption {
-        type = types.listOf (
-          types.enum [
-            "ubuntu"
-            "nixos"
-          ]
-        );
-        default = [
-          "ubuntu"
-          "nixos"
-        ];
-        description = "The guest systems offered.";
       };
       maxMemoryGiB = mkOption {
         type = types.either types.ints.positive (types.enum [ "auto" ]);

@@ -147,14 +147,6 @@ fn initials(name: &str) -> String {
     name.chars().take(2).collect::<String>().to_uppercase()
 }
 
-fn os_name(os: &str) -> &'static str {
-    match os {
-        "ubuntu" => "Ubuntu",
-        "nixos" => "NixOS",
-        _ => "—",
-    }
-}
-
 /// The top bar: the mark, the find field on the list, and the user.
 #[component]
 fn Top(viewer: Viewer, #[prop(optional)] find: Option<RwSignal<String>>) -> impl IntoView {
@@ -553,7 +545,6 @@ fn RowView(snap: RwSignal<Snapshot>, list: Memo<List>, name: String, select: Cal
                                         </span>
                                     }
                                 })}
-                            <span class="c">{os_name(&ws.os)}</span>
                             <span class="mem">
                                 {if ws.memory_bytes > 0 {
                                     view! { <b>{gib(ws.memory_bytes)}</b> }.into_any()
@@ -873,7 +864,6 @@ fn Peek(snap: RwSignal<Snapshot>, list: Memo<List>, name: String) -> impl IntoVi
                     {(!ws.owner.is_empty()).then(|| view! { <dt>"Owner"</dt><dd>{ws.owner.clone()}</dd> })}
                     {(!ws.node.is_empty()).then(|| view! { <dt>"Node"</dt><dd class="mono">{ws.node.clone()}</dd> })}
                     {(!ws.ip.is_empty()).then(|| view! { <dt>"IP"</dt><dd class="mono">{ws.ip.clone()}</dd> })}
-                    {(!ws.os.is_empty()).then(|| view! { <dt>"System"</dt><dd>{os_name(&ws.os)}</dd> })}
                     {(ws.max_memory_bytes > 0)
                         .then(|| {
                             // An admin changes how far one made at run time grows,
@@ -2267,8 +2257,7 @@ fn OpenBody(ws: Workspace, app: App, error: String, detail: String) -> impl Into
         "starting" => view! {
             <div class="err">
                 <b>{format!("{an} isn't answering in ")} {mono(name.clone())} " yet."</b>
-                "The workspace may still be starting."
-                {(ws.os == "nixos").then_some(" A NixOS workspace takes longer on its first boot after an update.")}
+                "The workspace may still be starting: it takes longer on its first boot after an update."
             </div>
             <div class="acts">
                 <a class="btn p" href=page rel="external">"Try again"</a>
@@ -2660,7 +2649,6 @@ fn NewPage() -> impl IntoView {
                         let filled = Filled {
                             error: get("error"),
                             name: get("name"),
-                            os: get("os"),
                             memory: get("memory"),
                             disk: get("disk"),
                             keys: get("keys"),
@@ -2682,7 +2670,6 @@ fn NewPage() -> impl IntoView {
 struct Filled {
     error: String,
     name: String,
-    os: String,
     memory: String,
     disk: String,
     keys: String,
@@ -2716,11 +2703,6 @@ fn NewForm(viewer: Viewer, new: NewView, filled: Filled) -> impl IntoView {
     // Where the front offers it, a new workspace grows as far as its node has memory.
     let memory = or(&filled.memory, l.first_memory().to_string());
     let disk = or(&filled.disk, l.first_disk_gib().to_string());
-    let chosen = if filled.os.is_empty() { l.os.first().cloned().unwrap_or_default() } else { filled.os.clone() };
-    let systems =
-        l.os.iter()
-            .map(|os| view! { <option value=os.clone() selected=*os == chosen>{os_name(os)}</option> })
-            .collect_view();
     // The apps a new workspace has, unless a refused form picked others.
     let picked = |a: &AppInfo| filled.apps.as_ref().map_or(a.default, |p| p.split(',').any(|id| id == a.id));
     let apps = (!l.apps.is_empty()).then(|| {
@@ -2800,10 +2782,6 @@ fn NewForm(viewer: Viewer, new: NewView, filled: Filled) -> impl IntoView {
                         <span>"Name"</span>
                         <input name="name" class="mono" value=name required autocomplete="off" spellcheck="false" />
                         <small>{format!("{0} or {0}-something: lowercase letters, digits and dashes.", new.slug)}</small>
-                    </label>
-                    <label>
-                        <span>"System"</span>
-                        <select name="os">{systems}</select>
                     </label>
                     {apps}
                     {node}

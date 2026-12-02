@@ -1,8 +1,8 @@
 # workbench-nix
 
 **Persistent, isolated per-person workspaces** on NixOS: one long-lived
-[cloud-hypervisor](https://www.cloudhypervisor.org/) VM each, an Ubuntu
-24.04 or NixOS guest the person owns, running the apps they open from
+[cloud-hypervisor](https://www.cloudhypervisor.org/) VM each, a NixOS
+guest the person owns and rebuilds, running the apps they open from
 outside it: in the browser, each at `https://<workspace>--<app>.<domain>`,
 or from their own terminal, over SSH through the front. A person may have
 several workspaces.
@@ -66,14 +66,14 @@ is a front and two nodes, each a `nixosConfiguration` of its own, which
 
     workspaces = {
       alice = { node = "a"; owner = "alice"; ip = "10.232.0.10"; };
-      alice-scratch = { node = "a"; owner = "alice"; ip = "10.232.0.11"; sudo = false; diskGiB = 128; };
+      alice-scratch = { node = "a"; owner = "alice"; ip = "10.232.0.11"; diskGiB = 128; };
       bob = {
         node = "b";
         owner = "bob";
         ip = "10.232.1.10";
         environmentFile = "/run/secrets/bob-llm.env";   # a path on the front
       };
-      carol = { node = "b"; owner = "carol"; ip = "10.232.1.11"; os = "nixos"; };  # see NixOS below
+      carol = { node = "b"; owner = "carol"; ip = "10.232.1.11"; };
     };
   };
 }
@@ -131,10 +131,10 @@ services.workbench = {
   user CA.
 - **A node runs.** `workbench-node`, which answers the front's WireGuard
   address only, makes, starts, stops and deletes its workspaces and
-  streams their disks. A node keeps the disks, the VM users, the taps and
-  the seeds, and holds a workspace's secrets only in its runtime
-  directory while it runs. A start the front refuses, or one while the
-  front can't be reached, is tried again every 10 seconds.
+  streams their disks. A node keeps the disks, the VM users and the taps,
+  and holds a workspace's secrets only in its runtime directory while it
+  runs. A start the front refuses, or one while the front can't be
+  reached, is tried again every 10 seconds.
 - **One build.** The front and the nodes are deployed together: each
   request between them carries the package's build, and one of another
   build is refused.
@@ -150,7 +150,7 @@ services.workbench = {
 1. The host becomes node `a`: its `network.subnet` is the fleet's
    `nodes.a.subnet`, its workspaces get `node = "a"`, and the options move
    as [docs/multi-node.md](docs/multi-node.md#the-nix-modules) lists.
-   Its VMs, disks and seeds stay.
+   Its VMs and disks stay.
 2. A new machine becomes the front. It takes from the host, once, the SSH
    CAs and host keys (`/var/lib/workbench/ssh`), the quotas
    (`/var/lib/workbench/self-service/quotas`), the devices
@@ -168,7 +168,7 @@ A host that stays on its own moves its options, `fleet`, and `front` and
 time, from its config in `/var/lib/workbench/configs`, on its one node:
 their owners keep their list rows, apps and SSH, and every workspace asks
 the front at its next start. Its CAs, host keys, quotas, devices, secrets
-directories, seeds and stop markers stay where they are.
+directories and stop markers stay where they are.
 
 ## How a workspace runs
 
@@ -189,12 +189,11 @@ directories, seeds and stop markers stay where they are.
   workspace from the configuration stops its VM and **keeps its disk** in
   `/var/lib/workbench/<name>` on its node; only `workbench destroy`
   deletes it.
-- **A guest the owner owns.** The OS image (`image` for Ubuntu,
-  `nixos.image` for NixOS) is converted into a persistent raw disk on first
-  start and grown to `diskGiB`; the guest boots with the cloud-hypervisor
-  UEFI firmware (`OVMF-cloud-hypervisor`, `CLOUDHV.fd`) and sets itself up
-  from what the host shares; see [Guest operating
-  systems](#guest-operating-systems). The owner may change the guest
+- **A guest the owner owns.** `fleet.image`, a NixOS image, is converted
+  into a persistent raw disk on first start and grown to `diskGiB`; the
+  guest boots with the cloud-hypervisor UEFI firmware
+  (`OVMF-cloud-hypervisor`, `CLOUDHV.fd`) and sets itself up from what the
+  host shares; see [The guest](#the-guest). The owner may change the guest
   freely; what matters for security is enforced on the host.
 - **Tools from the host, read-only.** The guest is shared only the closure
   of its packages and apps (`extraPackages` and the apps' bundles), bind-mounted path by path in
@@ -251,7 +250,7 @@ destroy` refuses it and says to run it on the front. On the front:
 
 ```sh
 sudo workbench destroy alice-dev    # asks for the name, then deletes it: on its node, its
-                                    # disk, VM user, tap and seed; here, its record, secrets
+                                    # disk, VM user and tap; here, its record, secrets
                                     # and host key; refused while it moves
 sudo workbench move alice-dev b     # a workspace made at run time, to node b
 sudo workbench forget alice-dev     # one whose node is lost for good
@@ -259,39 +258,24 @@ sudo workbench forget alice-dev     # one whose node is lost for good
 
 Only x86_64 machines are supported for now.
 
-## Guest operating systems
+## The guest
 
-`os` picks a workspace's guest, `ubuntu` by default. Both get the same from
-the host, and the host enforces the same on both: the network, the
-secrets, the memory and the apps' versions. They differ in who sets the guest
-up and where the apps' closure lives.
-
-| | Ubuntu | NixOS |
-|---|---|---|
-| Set up by | cloud-init, from a seed the host builds | `workbench.nixosModules.guest`, from the config share |
-| The owner changes it with | `apt`, files, anything | `/etc/nixos` and `sudo nixos-rebuild switch` |
-| App's closure | the host's, shared at `/nix/store` | copied into the guest's own store |
-| `sudo` | optional | required |
-
-### Ubuntu
-
-A Nix-built cloud-init NoCloud seed, attached as a second disk, creates the
-`owner` account (optionally with passwordless `sudo`) and its SSH keys,
-lets it linger, so its user manager runs from boot, and writes the network,
-the virtiofs mounts, the agent's service and sshd's settings for the host's
-key and CA. `/etc/environment` puts the workspace's tools first on the
-`PATH` of every session, also of commands over SSH that start no login
-shell. The app's closure is mounted at `/nix/store` itself, so it costs the
-guest nothing.
-
-### NixOS
-
-A NixOS workspace is a NixOS system on its persistent disk that the owner
+Every workspace is NixOS: a system on its persistent disk that the owner
 configures and rebuilds like any NixOS machine, with its own `/nix/store`
-and Nix daemon. What makes it a workspace is one module, which the host's
-first system and every system the owner builds import.
+and Nix daemon. Every owner has sudo: they rebuild the system. The host
+decides the network, the secrets, the memory and the apps' versions, and
+enforces them whatever the guest does. What makes it a workspace is one
+module, which the host's first system and every system the owner builds
+import.
 
-**First boot.** The disk is made from `nixos.image`: by default a NixOS of
+Ubuntu guests, cloud-init and its seed disk are gone, and so are the
+options that chose them: `fleet.workspaces.<name>.os` and `.sudo`, and
+`front.selfService.os`; `fleet.nixos.image` and `fleet.nixos.imageFormat`
+are `fleet.image` and `fleet.imageFormat`. A workspace whose config or
+record says it is Ubuntu doesn't start; its disk stays until it is
+destroyed.
+
+**First boot.** The disk is made from `fleet.image`: by default a NixOS of
 the host's nixpkgs with `nixosModules.guest` and nothing else. On a disk
 without `/etc/nixos/flake.nix`, the guest creates the owner's account and
 writes the flake it is rebuilt from:
@@ -380,6 +364,9 @@ workspace; the menu waits `boot.loader.timeout`, one second by default.
 - prepends the host's tools (`extraPackages` and the apps' packages) to
   every shell's `PATH`, also of commands over SSH, which bash reads
   `/etc/set-environment` for;
+- lets `wheel` run `wb-thread-exec` as root, writes `/etc/wb/threads` and
+  links `/etc/t3code/policy.json` to the host's, for [T3 Code's
+  threads](#each-thread-its-own-packages);
 - leaves the guest firewall off, enables flakes and lets `wheel` use sudo
   without a password.
 
@@ -400,19 +387,19 @@ what the host relies on.
   the disk layout with one that boots the same way.
 
 **The app's closure is a copy.** The guest's store is its own, so the host
-cannot mount its closure there the way it does for Ubuntu: a path that the
-next closure drops would stay registered without its files. Instead every
-boot copies the paths the guest lacks from `/run/workspace/host/nix/store`.
-A first boot, and the first boot after a new app or `extraPackages`, takes
-as long as copying them, and each NixOS workspace keeps the closure on its
-disk: about 3 GiB for T3 Code and the agents it runs, which counts against
-`diskGiB`. Old versions go when the owner collects garbage.
+cannot mount its closure there: a path that the next closure drops would
+stay registered without its files. Instead every boot copies the paths the
+guest lacks from `/run/workspace/host/nix/store`. A first boot, and the
+first boot after a new app or `extraPackages`, takes as long as copying
+them, and each workspace keeps the closure on its disk: about 3 GiB for
+T3 Code and the agents it runs, which counts against `diskGiB`. Old
+versions go when the owner collects garbage.
 
-**Versions.** The host decides the apps' versions, as for Ubuntu; the owner
-decides the system's, including the version of `nixosModules.guest`
-through the flake's `workbench` input. What the module reads from the host
-is listed below; it changes with care, so a guest a few releases behind
-keeps working.
+**Versions.** The host decides the apps' versions; the owner decides the
+system's, including the version of `nixosModules.guest` through the
+flake's `workbench` input. What the module reads from the host is listed
+below; it changes with care, so a guest a few releases behind keeps
+working.
 
 ### What the host shares with a guest
 
@@ -420,6 +407,7 @@ keeps working.
 |---|---|
 | `/run/workspace/config/workspace.json` | `name`, `owner`, `url`, `ip`, `gateway`, `nameservers`, `appPort`, `controlPort`, `agentPort`, `apps` |
 | `/run/workspace/config/app` | The packages: `sw/bin` holds `extraPackages` and the apps' packages; `bin/workspace-agent` starts the agent |
+| `/run/workspace/config/app/threads` | `wb-thread-exec`, the shell and agents T3 Code runs through it, and T3 Code's policy |
 | `/run/workspace/config/agent` | The agent, `bin/workspace-agent`, the host's workbench |
 | `/run/workspace/config/apps/<id>` | An app's bundle: `bin/serve`, and `bin/open-link` if it signs browsers in |
 | `/run/workspace/config/environment` | The non-secret environment, for systemd's `EnvironmentFile=` |
@@ -429,7 +417,7 @@ keeps working.
 | `/run/workspace/config/store-paths`, `registration` | The closure's paths, and their validity for `nix-store --load-db` |
 | `/run/workspace/secrets` | The secrets directory; its `environment` file is the app's secret environment |
 | `/run/workspace/secrets/ssh-host` | The workspace's SSH host key, root's, and its certificate from the host CA |
-| the `store` share | The app's closure, at `/nix/store` (Ubuntu) or `/run/workspace/host/nix/store` (NixOS) |
+| the `store` share | The app's closure, at `/run/workspace/host/nix/store` |
 | vsock | The agent reports memory to the host on `controlPort` and answers it on `agentPort` |
 
 ## Web UI
@@ -549,34 +537,64 @@ one of t3code-nix's patches, and the VM's most is the only cap.
 
 #### Each thread its own packages
 
-T3 Code's threads share their guest, and its packages: one thread's
-`libcurl4-openssl-dev` conflicts with another's `libcurl4-gnutls-dev`,
-they wait for each other's apt, and one removes what another uses. With
-`fleet.threads.enable`, each thread of an Ubuntu workspace whose owner has
-`sudo` runs in a root of its own: an overlay, on the guest's disk, of
-`fleet.threads.base`, by default an Ubuntu 24.04 with apt, sudo, git,
+Each T3 Code thread runs in an Ubuntu 24.04 root of its own, through
+`wb-thread-exec`, so it can `sudo apt install` what it needs, even a
+package that conflicts with another thread's, as `libcurl4-openssl-dev`
+does with `libcurl4-gnutls-dev`, without waiting for another's apt or
+removing what another uses. The root is an overlay, on the guest's disk,
+of `fleet.threads.base`, by default an Ubuntu 24.04 with apt, sudo, git,
 curl, build-essential and python3 that starts no service, with the
-guest's homes, `/tmp`, store and `/dev`. What a thread installs is its
-own; what it writes in the owner's home is everyone's. It keeps packages
-apart, not people: the VM is still the boundary. Threads share the
-guest's network, processes and memory, so T3 Code still finds their
-servers, caps their agents and stops them.
+guest's `/home`, `/nix/store`, `/tmp`, `/proc`, `/sys`, `/dev`,
+`/run/user` and `/run/workspace`. What a thread installs is its own; what
+it writes in the owner's home is everyone's. It keeps packages apart, not
+people: the VM is still the boundary. Threads share the guest's network,
+processes and memory, so T3 Code still finds their servers, caps their
+agents and stops them. Threads are always on: `fleet.threads.enable` is
+gone.
 
-```nix
-services.workbench.fleet.threads.enable = true;
+In a thread's root the base's own accounts stay, and the owner joins them:
+the base's `useradd` adds them, with their primary group and those of
+their groups the base has; `/etc/sudoers.d/90-workbench` gives them sudo
+without a password; and a login shell the base lacks, such as NixOS's
+`/run/current-system/sw/bin/bash`, becomes `/bin/bash`.
+
+T3 Code's terminals and project scripts run in their thread's root
+through `wb-shell`, `wb-thread-exec --shell`: the login shell the root's
+accounts say. Its `claude` and `codex` go through `wb-claude` and
+`wb-codex`, which T3 Code's managed policy, `/etc/t3code/policy.json`,
+points it at: its settings say "Managed by workbench". Not everything
+T3 Code runs is in a thread:
+
+- Cursor, OpenCode and Grok run on the NixOS guest itself, without apt.
+  T3 Code 0.1.11 runs Cursor in its own process (`@cursor/sdk`), OpenCode
+  as one server for all threads, and Grok without the thread's id, so no
+  shim can put them in a thread.
+- T3 Code's own Commit and Push run `git commit` from its server, outside
+  any thread, so a hook that needs a tool installed in a thread fails
+  there. An agent's own commits run in its thread.
+
+SSH into the workspace lands on NixOS: what a thread installs is only in
+that thread. From a terminal in the guest, `T3CODE_THREAD_ID=<thread>
+/run/workspace/config/app/threads/bin/wb-thread-exec bash` opens a
+thread's root.
+
+A thread keeps the base it started with, in the guest, when the host has
+a newer one; new threads start from the newer. T3 Code says nothing when
+it deletes a thread: a thread not entered for 30 days, nor since the guest
+booted, loses its root when a new thread starts, and a base no thread is
+on goes too. The base is built in a VM, on a machine with the `kvm` system
+feature.
+
+`nixosModules.guest` gives `wheel` the sudo rule `wb-thread-exec` needs,
+writes `/etc/wb/threads` and links `/etc/t3code/policy.json` to the
+host's policy. A workspace made before it did takes it up when its owner
+updates the `workbench` input of `/etc/nixos` and rebuilds:
+
+```sh
+cd /etc/nixos && sudo nix flake update workbench && sudo nixos-rebuild switch
 ```
 
-T3 Code's terminals and project scripts run in their thread's root, and
-so do its `claude` and `codex`, which a policy of T3 Code's names: its
-settings say "Managed by workbench". A thread keeps the base it started
-with, in the guest, when the host has a newer one; new threads start from
-the newer. T3 Code says nothing when it deletes a thread: a thread not
-entered for 30 days, nor since the guest booted, loses its root when a
-new thread starts, and a base no thread is on goes too. From a terminal
-in the guest, `T3CODE_THREAD_ID=<thread>
-/run/workspace/config/app/threads/bin/wb-thread-exec bash` opens a
-thread's root. The base is built in a VM, on a machine with the `kvm`
-system feature.
+Until then, its threads' commands run on the VM itself.
 
 ### Herdr and Herdr app
 
@@ -668,19 +686,18 @@ dependency on workbench's crates or vmkit. Its aarch64 build cross-compiles
 Rust's standard library for musl, which no binary cache has: the first
 build of the front takes a while longer.
 
-`checks.guest` evaluates the system a new NixOS workspace writes and
-rebuilds. `checks.fleet` and `checks.shared-host` evaluate what the
-modules render for a front, a node and both, and their assertions.
-`checks.workspaces` boots two workspaces in a NixOS VM test on a host on
-its own, one Ubuntu and one NixOS, each with T3 Code and herdr's two
-runtimes; `checks.multi-node` boots a front and two nodes over
-WireGuard, makes a workspace and moves it between them, and has a client
-use the web UI across them: an app and the SSH tunnel to a node's guest,
-an admin's node pick, Close and Move, and a node that doesn't answer.
-`checks.threads` boots an Ubuntu workspace whose T3 threads have roots of
-their own, and installs packages that conflict in two of them. All three
-need nested
-virtualization on the machine that builds them (`kvm_amd`/`kvm_intel`
-with `nested=1`). `checks.workspaces` runs the default
-app, T3 Code, from t3code-nix, which OSSystems' Garnix builds and caches:
+`checks.guest` evaluates the system a new workspace writes and rebuilds.
+`checks.fleet` and `checks.shared-host` evaluate what the modules render
+for a front, a node and both, and their assertions. `checks.workspaces`
+boots two workspaces in a NixOS VM test on a host on its own, each with
+T3 Code and herdr's two runtimes; `checks.multi-node` boots a front and
+two nodes over WireGuard, makes a workspace and moves it between them,
+and has a client use the web UI across them: an app and the SSH tunnel to
+a node's guest, an admin's node pick, Close and Move, and a node that
+doesn't answer.
+`checks.threads` boots a workspace whose T3 threads have roots of their
+own, and installs packages that conflict in two of them. All three need
+nested virtualization on the machine that builds them
+(`kvm_amd`/`kvm_intel` with `nested=1`). `checks.workspaces` runs the
+default app, T3 Code, from t3code-nix, which OSSystems' Garnix builds and caches:
 a machine without that cache among its substituters builds it.

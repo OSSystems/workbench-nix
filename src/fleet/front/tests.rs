@@ -141,6 +141,26 @@ async fn nothing_starts_a_workspace_moving_away() {
     assert_eq!(ask(&s.f, Some(B), "bob", VERSION).await.0, StatusCode::FORBIDDEN, "one being made");
 }
 
+/// A record from when workspaces could be Ubuntu: a NixOS one starts, an
+/// Ubuntu one is neither started nor reached.
+#[tokio::test]
+async fn an_ubuntu_record_makes_no_config() {
+    let s = setup();
+    let with = |os: &str| {
+        let mut v = serde_json::to_value(record("alice", "a", "10.232.0.130")).unwrap();
+        v["os"] = os.into();
+        std::fs::write(s.f.registry.dir.join("alice.json"), serde_json::to_vec(&v).unwrap()).unwrap();
+    };
+    with("nixos");
+    assert_eq!(ask(&s.f, Some(A), "alice", VERSION).await.0, StatusCode::OK);
+    s.f.config("alice").unwrap();
+    with("ubuntu");
+    let (status, answer) = ask(&s.f, Some(A), "alice", VERSION).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
+    assert!(answer["error"].as_str().unwrap().contains("Ubuntu guests are no longer supported"), "{answer}");
+    assert!(s.f.config("alice").is_err());
+}
+
 /// A declared workspace gets its secrets from where Nix says, its host key
 /// signed now for its address, and no record: its config is Nix's.
 #[tokio::test]

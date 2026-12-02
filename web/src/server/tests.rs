@@ -61,7 +61,6 @@ fn ws(name: &str, owner: &str, state: State) -> Workspace {
         configured: true,
         url: format!("https://{name}.ws.test"),
         ip: "10.232.0.10".into(),
-        os: "ubuntu".into(),
         state,
         apps: vec![App {
             id: "t3code".into(),
@@ -218,7 +217,6 @@ fn state(fake: Fake) -> AppState {
 /// its node's memory, 64 GiB.
 fn state_with(fake: Fake, limits: impl FnOnce(&mut Limits)) -> AppState {
     let mut l = Limits {
-        os: vec!["ubuntu".into()],
         boot_mem_mib: 2048,
         max_memory: Ceiling::Size(16),
         host_memory_gib: 0,
@@ -545,11 +543,11 @@ async fn people_in_the_group_make_their_own() {
     let (code, _, body) = send(ui(&s), with_groups(get("/new", "alice"), "staff, workbench")).await;
     assert_eq!(code, StatusCode::OK, "{body}");
     assert!(body.contains("New workspace") && body.contains("alice or alice-something"), "{body}");
+    assert!(!body.contains(r#"name="os""#), "no system to pick: {body}");
     let (_, _, body) = send(ui(&s), with_groups(get("/", "alice"), "workbench")).await;
     assert!(body.contains(r#"href="/new""#), "the list offers it");
 
-    let form =
-        format!("name=alice-dev&os=ubuntu&memory_gib=8&disk_gib=64&apps%5B0%5D=t3code&ssh_keys={}", super::encode(KEY));
+    let form = format!("name=alice-dev&memory_gib=8&disk_gib=64&apps%5B0%5D=t3code&ssh_keys={}", super::encode(KEY));
     let (code, _, _) = send(ui(&s), post("/api/create", "bob", ORIGIN, &form)).await;
     assert_eq!(code, StatusCode::FORBIDDEN);
     let (code, h, _) = send(ui(&s), with_groups(post("/api/create", "alice", ORIGIN, &form), "workbench")).await;
@@ -561,11 +559,10 @@ async fn people_in_the_group_make_their_own() {
     assert!(body_has_apps(&s).await, "the form offers the host's apps");
 
     for (bad, says) in [
-        ("name=bob-dev&os=ubuntu&memory_gib=8&disk_gib=64", "start%20with%20alice-"),
-        ("name=alice-x&os=nixos&memory_gib=8&disk_gib=64", "isn%27t%20a%20system"),
-        ("name=alice-x&os=ubuntu&memory_gib=99&disk_gib=64", "Memory%20must%20be"),
-        ("name=alice&os=ubuntu&memory_gib=8&disk_gib=64", "is%20taken"),
-        ("name=alice-x&os=ubuntu&memory_gib=8&disk_gib=64&apps%5B0%5D=nope", "isn%27t%20an%20app"),
+        ("name=bob-dev&memory_gib=8&disk_gib=64", "start%20with%20alice-"),
+        ("name=alice-x&memory_gib=99&disk_gib=64", "Memory%20must%20be"),
+        ("name=alice&memory_gib=8&disk_gib=64", "is%20taken"),
+        ("name=alice-x&memory_gib=8&disk_gib=64&apps%5B0%5D=nope", "isn%27t%20an%20app"),
     ] {
         let (code, h, _) = send(ui(&s), with_groups(post("/api/create", "alice", ORIGIN, bad), "workbench")).await;
         let to = h[header::LOCATION].to_str().unwrap();
@@ -706,7 +703,7 @@ async fn auto_where_the_host_offers_it() {
     let (_, _, body) = send(ui(&s), with_groups(get("/new", "alice"), "workbench")).await;
     assert!(body.contains(r#"pattern="auto|[0-9]+""#) && body.contains("2 to 64, or auto"), "{body}");
     assert!(body.contains(r#"name="memory_gib" type="text""#) && body.contains(r#"value="auto""#), "auto by default");
-    let form = "name=alice-two&os=ubuntu&memory_gib=auto&disk_gib=64";
+    let form = "name=alice-two&memory_gib=auto&disk_gib=64";
     let (_, h, _) = send(ui(&s), with_groups(post("/api/create", "alice", ORIGIN, form), "workbench")).await;
     assert_eq!(h[header::LOCATION], "/?w=alice-two");
     let asked: Asked = serde_json::from_slice(&std::fs::read(paths.request("alice-two")).unwrap()).unwrap();
@@ -734,7 +731,7 @@ async fn the_quota_and_the_hosts_refusals() {
     let (dir, fake) = self_serve(vec![made("alice-dev", "alice")], Some(Outcome { ok: true, ..Outcome::default() }));
     let outcome = fake.outcome.clone();
     let s = state(fake);
-    let form = "name=alice-two&os=ubuntu&memory_gib=8&disk_gib=64";
+    let form = "name=alice-two&memory_gib=8&disk_gib=64";
     let (_, h, _) = send(ui(&s), with_groups(post("/api/create", "alice", ORIGIN, form), "workbench")).await;
     assert!(h[header::LOCATION].to_str().unwrap().contains("quota%20allows%20%281%29"), "{h:?}");
 

@@ -289,8 +289,8 @@ disk goes last. Only the disk's data travels, through the front:
 
 ![A workspace being moved: down, its actions waiting until it's there](fleet/moving.png)
 
-A move gives the workspace an address in the new node's subnet; an
-Ubuntu guest's cloud-init sets it up again. A declared workspace moves
+A move gives the workspace an address in the new node's subnet, which the
+guest takes from `workspace.json` as it boots. A declared workspace moves
 when its `node` and `ip` change in Nix: at the deploy, the front finds its
 disk on another node and moves it through the same phases.
 

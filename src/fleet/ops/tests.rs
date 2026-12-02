@@ -56,7 +56,6 @@ fn request(f: &Fleet, name: &str, owner: &str, node: &str) {
     let r = Request {
         name: name.into(),
         owner: owner.into(),
-        os: "ubuntu".into(),
         ssh_authorized_keys: vec!["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMbJhk5H0h7O me@laptop".into()],
         max_memory: Ceiling::Size(8),
         disk_gib: 64,
@@ -239,7 +238,7 @@ async fn importing_a_host_s_configs() {
     let t = crate::self_service::tests::template();
     let c = crate::self_service::config_of(
         &t,
-        &crate::self_service::request_of(&record("alice", "a", "10.232.0.130")),
+        &crate::self_service::request_of(&record("alice", "a", "10.232.0.130")).unwrap(),
         "10.232.0.130",
         60_600,
     )
@@ -289,7 +288,7 @@ async fn the_most_memory_is_the_node_s() {
 /// a fleet: on `ip`, for alice.
 fn config_from_before(name: &str, ip: &str) -> crate::config::Config {
     let t = crate::self_service::tests::template();
-    let req = crate::self_service::request_of(&record(name, "a", ip));
+    let req = crate::self_service::request_of(&record(name, "a", ip)).unwrap();
     crate::self_service::config_of(&t, &req, ip, 60_600).unwrap()
 }
 

@@ -1,8 +1,8 @@
 //! Workspaces made at run time. On a node, one is what the Nix module
 //! would declare: a config in `<stateDir>/configs`, the VM's user, as a
-//! userdb record, its tap, as systemd-networkd files, and for Ubuntu its
-//! cloud-init seed. The node's [`Template`] holds everything that isn't
-//! the workspace's own, and the front's record the rest: `build` makes
+//! userdb record, and its tap, as systemd-networkd files. The node's
+//! [`Template`] holds everything that isn't the workspace's own, and the
+//! front's record the rest: `build` makes
 //! them, `take_away` deletes them, and [`setup`], at boot and with every
 //! new template, puts back what `/run` lost and brings every config up to
 //! the template.
@@ -82,26 +82,12 @@ pub struct Template {
     pub default_apps: Vec<String>,
     pub environment: BTreeMap<String, String>,
     pub environment_files: Vec<String>,
-    /// By guest system: the image a new disk is made from.
-    pub images: BTreeMap<String, Image>,
-    /// For Ubuntu seeds.
-    pub mkfs_vfat: String,
-    pub mcopy: String,
+    /// The NixOS image a new disk is made from.
+    pub image: String,
+    pub image_format: String,
     /// The host's SSH certificate authorities.
     #[serde(default)]
     pub ssh: config::SshCa,
-}
-
-/// A guest system's image.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct Image {
-    pub image: String,
-    pub image_format: String,
-    /// Ubuntu's cloud-init user data, with `@name@` and `@owner@` for the
-    /// workspace's; empty for a guest that needs no seed.
-    #[serde(default)]
-    pub user_data: String,
 }
 
 impl Template {
@@ -189,16 +175,10 @@ impl Paths {
         self.dir().join("quotas").join("quotas.json")
     }
 
-    /// Ubuntu seeds, root's.
-    #[must_use]
-    pub fn seed(&self, name: &str) -> PathBuf {
-        self.0.join(".seeds").join(format!("{name}.img"))
-    }
-
     /// One request at a time, so a quota holds and an address or a user id
     /// is never handed out while it is being taken away.
     pub(crate) fn lock(&self) -> anyhow::Result<nix::fcntl::Flock<fs::File>> {
-        lock_file(&self.0.join(".seeds").join(".lock"))
+        lock_file(&self.0.join(".lock"))
     }
 
     /// A request to move a workspace to another node, and how it went.
@@ -306,8 +286,6 @@ pub fn config_of(t: &Template, r: &Request, ip: &str, uid: u32) -> anyhow::Resul
 }
 
 fn unchecked_config_of(t: &Template, r: &Request, ip: &str, uid: u32) -> anyhow::Result<Config> {
-    let image = t.images.get(&r.os).with_context(|| format!("no image for {:?}", r.os))?;
-    let paths = t.paths();
     let addr: Ipv4Addr = ip.parse().context("address")?;
     let (tap, mac) = tap_and_mac(addr);
     let c = Config {
@@ -321,10 +299,9 @@ fn unchecked_config_of(t: &Template, r: &Request, ip: &str, uid: u32) -> anyhow:
         virtiofsd: t.virtiofsd.clone(),
         qemu_img: t.qemu_img.clone(),
         firmware: t.firmware.clone(),
-        os: r.os.clone(),
-        image: image.image.clone(),
-        image_format: image.image_format.clone(),
-        seed: if image.user_data.is_empty() { String::new() } else { paths.seed(&r.name).display().to_string() },
+        os: String::new(),
+        image: t.image.clone(),
+        image_format: t.image_format.clone(),
         disk_gib: r.disk_gib,
         cpus: t.cpus,
         boot_mem_mib: t.limits.boot_mem_mib,
@@ -356,10 +333,10 @@ fn unchecked_config_of(t: &Template, r: &Request, ip: &str, uid: u32) -> anyhow:
 
 /// A workspace's config made again from the template as it is now: its
 /// own settings, address and VM user stay, the host's paths are the new
-/// ones. What it was given stays too, whatever the host offers now: its
-/// system, even one no longer offered, with its seed as it is, and its
-/// memory. Apps the host no longer offers go. One from before apps gets
-/// the apps a new workspace has, which then was the one.
+/// ones. What it was given stays too, whatever the host offers now: the
+/// image its disk was made from, and its memory. Apps the host no longer
+/// offers go. One from before apps gets the apps a new workspace has,
+/// which then was the one.
 pub fn refreshed(t: &Template, c: &Config) -> anyhow::Result<Config> {
     let mut apps: Vec<String> =
         c.apps.iter().filter(|a| t.apps.iter().any(|o| o.id == a.id)).map(|a| a.id.clone()).collect();
@@ -369,7 +346,6 @@ pub fn refreshed(t: &Template, c: &Config) -> anyhow::Result<Config> {
     let r = Request {
         name: c.name.clone(),
         owner: c.owner.clone(),
-        os: c.os.clone(),
         ssh_authorized_keys: c.ssh_authorized_keys.clone(),
         max_memory: c.max_mem.map(|mib| mib / 1024),
         disk_gib: c.disk_gib,
@@ -377,38 +353,28 @@ pub fn refreshed(t: &Template, c: &Config) -> anyhow::Result<Config> {
         node: String::new(),
     };
     let mut t = t.clone();
-    let offered = t.images.contains_key(&c.os);
-    if !offered {
-        t.images.insert(
-            c.os.clone(),
-            Image { image: c.image.clone(), image_format: c.image_format.clone(), user_data: String::new() },
-        );
-    }
     t.limits.boot_mem_mib = t.limits.boot_mem_mib.min(c.max_mem_mib());
     let mut fresh = unchecked_config_of(&t, &r, &c.ip, c.uid)?;
     // Not what the template says now: what the disk was made from.
     fresh.image.clone_from(&c.image);
     fresh.image_format.clone_from(&c.image_format);
-    if !offered {
-        fresh.seed.clone_from(&c.seed);
-    }
     fresh.validate()?;
     Ok(fresh)
 }
 
 /// The request a record stands for: the one that made it, or would have.
-#[must_use]
-pub fn request_of(r: &Record) -> Request {
-    Request {
+/// An Ubuntu workspace's is refused.
+pub fn request_of(r: &Record) -> anyhow::Result<Request> {
+    r.check_os().map_err(anyhow::Error::msg)?;
+    Ok(Request {
         name: r.name.clone(),
         owner: r.owner.clone(),
-        os: r.os.clone(),
         ssh_authorized_keys: r.ssh_authorized_keys.clone(),
         max_memory: r.max_memory,
         disk_gib: r.disk_gib,
         apps: r.apps.clone(),
         node: String::new(),
-    }
+    })
 }
 
 /// The record of a workspace a request makes on `node` at `ip`.
@@ -419,7 +385,6 @@ pub fn record_of(req: &Request, node: &str, ip: &str) -> Record {
         owner: req.owner.clone(),
         node: node.to_owned(),
         ip: ip.to_owned(),
-        os: req.os.clone(),
         ssh_authorized_keys: req.ssh_authorized_keys.clone(),
         max_memory: req.max_memory,
         disk_gib: req.disk_gib,
@@ -437,7 +402,6 @@ pub fn record_of_config(c: &Config, node: &str) -> Record {
         owner: c.owner.clone(),
         node: node.to_owned(),
         ip: c.ip.clone(),
-        os: c.os.clone(),
         ssh_authorized_keys: c.ssh_authorized_keys.clone(),
         max_memory: c.max_mem.map(|mib| mib / 1024),
         disk_gib: c.disk_gib,
@@ -449,13 +413,14 @@ pub fn record_of_config(c: &Config, node: &str) -> Record {
 /// The config a node's template makes of a record, with the node's own
 /// VM user `uid`: what [`config_of`] makes of the record's request.
 pub fn render(t: &Template, r: &Record, uid: u32) -> anyhow::Result<Config> {
-    config_of(t, &request_of(r), &r.ip, uid)
+    config_of(t, &request_of(r)?, &r.ip, uid)
 }
 
 /// The config a node starts a workspace made at run time with: the
 /// record, on what the node kept of it, its VM user, its address and the
 /// image its disk came from, made again from the template as it is now.
 pub fn render_kept(t: &Template, r: &Record, kept: &Config) -> anyhow::Result<Config> {
+    r.check_os().map_err(anyhow::Error::msg)?;
     ensure!(kept.self_service && kept.name == r.name, "{} wasn't made at run time on this node", r.name);
     ensure!(kept.ip == r.ip, "{} is at {} on this node, and {} in the registry", r.name, kept.ip, r.ip);
     let mut c = kept.clone();
@@ -501,30 +466,6 @@ pub fn network_files(c: &Config) -> (String, String) {
         ip = c.ip
     );
     (netdev, network)
-}
-
-/// An Ubuntu seed's three files: user data, network config, meta data.
-pub fn seed_files(user_data: &str, c: &Config, instance: &str) -> anyhow::Result<[(String, String); 3]> {
-    let filled = user_data.replace("@name@", &c.name).replace("@owner@", &c.owner);
-    let body = filled.strip_prefix("#cloud-config\n").context("user data must start with #cloud-config")?;
-    let mut user: serde_json::Value = serde_json::from_str(body).context("user data")?;
-    let first = user.pointer_mut("/users/0").context("user data has no user")?;
-    first["ssh_authorized_keys"] = serde_json::json!(c.ssh_authorized_keys);
-    let network = serde_json::json!({
-        "version": 2,
-        "ethernets": { "uplink": {
-            "match": { "macaddress": c.mac },
-            "addresses": [format!("{}/32", c.ip)],
-            "routes": [{ "to": "0.0.0.0/0", "via": c.gateway, "on-link": true }],
-            "nameservers": { "addresses": c.nameservers },
-        }},
-    });
-    let meta = serde_json::json!({ "instance-id": format!("{}-{instance}", c.name), "local-hostname": c.name });
-    Ok([
-        ("user-data".into(), format!("#cloud-config\n{user}")),
-        ("network-config".into(), network.to_string()),
-        ("meta-data".into(), meta.to_string()),
-    ])
 }
 
 /// Checks what a credential command printed: `KEY=value` lines, comments
@@ -604,14 +545,9 @@ pub(crate) fn refuse(msg: impl Into<String>) -> anyhow::Error {
 /// Everything a workspace made at run time has on the host, but its config.
 fn host_files(paths: &Paths, c: &Config) -> Vec<PathBuf> {
     let root = &paths.0;
-    let seed = paths.seed(&c.name);
     vec![
         PathBuf::from(&c.state_dir),
         PathBuf::from(&c.secrets_dir),
-        seed.with_extension("d"),
-        seed.with_extension("new"),
-        seed.with_extension("instance"),
-        seed,
         state::stop_marker(root, &c.name),
         left_marker(root, &c.name),
         Path::new(USERDB).join(format!("{}.user", c.user)),
@@ -727,69 +663,6 @@ pub(crate) async fn run_tool(tool: &str, args: &[&str]) -> anyhow::Result<()> {
     let out = Command::new(tool).args(args).kill_on_drop(true).output().await.with_context(|| tool.to_owned())?;
     ensure!(out.status.success(), "{tool} {}: {}", args.join(" "), String::from_utf8_lossy(&out.stderr).trim());
     Ok(())
-}
-
-/// A seed's instance id, from what it says, as the Nix module makes it:
-/// cloud-init sets the guest up again, its network included, when it
-/// changes, and only then.
-pub fn seed_instance(user_data: &str, c: &Config) -> anyhow::Result<String> {
-    use sha2::Digest as _;
-    let [(_, user), (_, network), _] = seed_files(user_data, c, "")?;
-    let digest = sha2::Sha256::digest(format!("{user}{network}").as_bytes());
-    Ok(digest.iter().take(6).fold(String::new(), |mut s, b| {
-        let _ = std::fmt::Write::write_fmt(&mut s, format_args!("{b:02x}"));
-        s
-    }))
-}
-
-/// Writes a workspace's seed again when what it says changed, such as the
-/// nameservers or the SSH keys: its guest takes it at its next boot.
-async fn refresh_seed(t: &Template, c: &Config) -> anyhow::Result<()> {
-    let Some(image) = t.images.get(&c.os).filter(|i| !i.user_data.is_empty()) else { return Ok(()) };
-    if c.seed.is_empty() {
-        return Ok(());
-    }
-    let at = PathBuf::from(&c.seed);
-    let instance = seed_instance(&image.user_data, c)?;
-    let known = at.with_extension("instance");
-    if at.exists() && fs::read_to_string(&known).is_ok_and(|k| k.trim() == instance) {
-        return Ok(());
-    }
-    write_seed(t, &image.user_data, c, &at).await
-}
-
-/// Builds an Ubuntu seed as the Nix module does: a FAT image labelled
-/// `CIDATA`, and records its instance id next to it.
-async fn write_seed(t: &Template, user_data: &str, c: &Config, at: &Path) -> anyhow::Result<()> {
-    let instance = seed_instance(user_data, c)?;
-    let files = seed_files(user_data, c, &instance)?;
-    let dir = at.with_extension("d");
-    let img = at.with_extension("new");
-    let _ = remove(&dir);
-    fs::create_dir_all(&dir)?;
-    let made = async {
-        let mut paths = Vec::new();
-        for (name, body) in &files {
-            let p = dir.join(name);
-            fs::write(&p, body)?;
-            paths.push(p.display().to_string());
-        }
-        remove(&img)?;
-        let img_s = img.display().to_string();
-        run_tool(&t.mkfs_vfat, &["-n", "CIDATA", "-i", "12345678", "-C", &img_s, "1024"]).await?;
-        let mut args = vec!["-m", "-i", img_s.as_str()];
-        args.extend(paths.iter().map(String::as_str));
-        args.push("::");
-        run_tool(&t.mcopy, &args).await?;
-        fs::set_permissions(&img, fs::Permissions::from_mode(0o644))?;
-        fs::rename(&img, at)?;
-        hostutil::atomic_write(at.with_extension("instance"), instance.as_bytes(), 0o600)?;
-        anyhow::Ok(())
-    }
-    .await;
-    let _ = remove(&dir);
-    let _ = remove(&img);
-    made
 }
 
 /// Runs what a request asks for, and writes how it went for the web UI:
@@ -926,15 +799,6 @@ pub(crate) async fn build(t: &Template, paths: &Paths, c: &Config, how: Build<'_
         }
         write_host_files(c, kvm_gid()?)?;
         run_tool("networkctl", &["reload"]).await?;
-        if !c.seed.is_empty() {
-            let at = PathBuf::from(&c.seed);
-            // The VM's user reaches its seed by its name, and lists nothing.
-            let dir = at.parent().context("seed")?;
-            fs::create_dir_all(dir)?;
-            fs::set_permissions(dir, fs::Permissions::from_mode(0o711))?;
-            let image = t.images.get(&c.os).with_context(|| format!("no image for {:?}", c.os))?;
-            write_seed(t, &image.user_data, c, &at).await?;
-        }
         if let Some(env) = how.secret_environment {
             let secrets = PathBuf::from(&c.secrets_dir);
             fs::create_dir_all(&secrets)?;
@@ -1025,11 +889,6 @@ pub async fn setup(t: &Template) -> anyhow::Result<()> {
         }
     }
     let made = made(&paths);
-    for c in &made {
-        if let Err(e) = refresh_seed(t, c).await {
-            failed.push(format!("{}: its seed: {e:#}", c.name));
-        }
-    }
     let kvm = kvm_gid()?;
     let mut ready = Vec::new();
     for c in &made {
@@ -1061,7 +920,6 @@ pub(crate) mod tests {
     pub(crate) fn template() -> Template {
         Template {
             limits: Limits {
-                os: vec!["ubuntu".into(), "nixos".into()],
                 boot_mem_mib: 2048,
                 max_memory: Ceiling::Size(16),
                 host_memory_gib: 0,
@@ -1101,37 +959,16 @@ pub(crate) mod tests {
             default_apps: vec!["t3code".into()],
             environment: BTreeMap::new(),
             environment_files: vec![],
-            images: BTreeMap::from([
-                (
-                    "ubuntu".into(),
-                    Image {
-                        image: "/nix/store/x-ubuntu.img".into(),
-                        image_format: "qcow2".into(),
-                        user_data: "#cloud-config\n{\"hostname\":\"@name@\",\"users\":[{\"name\":\"@owner@\",\
-                                    \"ssh_authorized_keys\":[]}],\"write_files\":[{\"content\":\"User=@owner@\"}]}"
-                            .into(),
-                    },
-                ),
-                (
-                    "nixos".into(),
-                    Image {
-                        image: "/nix/store/x-nixos.qcow2".into(),
-                        image_format: "qcow2".into(),
-                        user_data: String::new(),
-                    },
-                ),
-            ]),
-            mkfs_vfat: "/nix/store/x-dosfstools/bin/mkfs.vfat".into(),
-            mcopy: "/nix/store/x-mtools/bin/mcopy".into(),
+            image: "/nix/store/x-nixos.qcow2".into(),
+            image_format: "qcow2".into(),
             ssh: crate::config::tests::test_config().ssh,
         }
     }
 
-    fn request(os: &str) -> Request {
+    fn request() -> Request {
         Request {
             name: "samuel-silva-data".into(),
             owner: "samuel.silva".into(),
-            os: os.into(),
             ssh_authorized_keys: vec!["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMbJhk5H0h7O me@laptop".into()],
             max_memory: Ceiling::Size(8),
             disk_gib: 64,
@@ -1143,18 +980,16 @@ pub(crate) mod tests {
     #[test]
     fn a_request_makes_a_config_like_the_modules() {
         let t = template();
-        let c = config_of(&t, &request("ubuntu"), "10.232.0.11", 60_600).unwrap();
+        let c = config_of(&t, &request(), "10.232.0.11", 60_600).unwrap();
         assert_eq!((c.tap.as_str(), c.mac.as_str()), ("wb0ae8000b", "02:00:0a:e8:00:0b"));
         assert_eq!(c.url, "https://samuel-silva-data.ws.test");
         assert_eq!(c.user, "wb-samuel-silva-data");
-        assert_eq!(c.seed, "/var/lib/workbench/.seeds/samuel-silva-data.img");
+        assert_eq!((c.image.as_str(), c.image_format.as_str()), ("/nix/store/x-nixos.qcow2", "qcow2"));
         assert_eq!((c.max_mem, c.boot_mem_mib, c.disk_gib), (Ceiling::Size(8192), 2048, 64));
         assert!(c.self_service && c.uid == 60_600);
         assert_eq!(c.apps, t.apps);
-        let bare = config_of(&t, &Request { apps: vec![], ..request("ubuntu") }, "10.232.0.11", 60_600).unwrap();
+        let bare = config_of(&t, &Request { apps: vec![], ..request() }, "10.232.0.11", 60_600).unwrap();
         assert!(bare.apps.is_empty(), "a workspace with no app");
-        let nixos = config_of(&t, &request("nixos"), "10.232.0.12", 60_601).unwrap();
-        assert!(nixos.seed.is_empty(), "NixOS takes no seed");
     }
 
     /// The most a workspace grows to, which an admin may have changed,
@@ -1162,15 +997,14 @@ pub(crate) mod tests {
     #[test]
     fn a_deploy_keeps_the_memory() {
         let t = template();
-        let c = config_of(&t, &request("ubuntu"), "10.232.0.11", 60_600).unwrap();
+        let c = config_of(&t, &request(), "10.232.0.11", 60_600).unwrap();
         let more = Config { max_mem: Ceiling::Size(16_384), ..c.clone() };
         assert_eq!(refreshed(&t, &more).unwrap().max_mem, Ceiling::Size(16_384));
         let mut nodes = t.clone();
         nodes.limits.max_memory = Ceiling::Auto;
         let auto = Config { max_mem: Ceiling::Auto, ..c };
         assert_eq!(refreshed(&nodes, &auto).unwrap().max_mem, Ceiling::Auto);
-        let made =
-            config_of(&nodes, &Request { max_memory: Ceiling::Auto, ..request("ubuntu") }, "10.232.0.12", 60_601);
+        let made = config_of(&nodes, &Request { max_memory: Ceiling::Auto, ..request() }, "10.232.0.12", 60_601);
         assert_eq!(made.unwrap().max_mem, Ceiling::Auto, "and one is made with it");
     }
 
@@ -1180,7 +1014,7 @@ pub(crate) mod tests {
     #[test]
     fn configs_follow_the_template() {
         let t = template();
-        let c = config_of(&t, &request("ubuntu"), "10.232.0.130", 60_601).unwrap();
+        let c = config_of(&t, &request(), "10.232.0.130", 60_601).unwrap();
         assert_eq!(refreshed(&t, &c).unwrap(), c, "nothing changed, nothing to write");
         let mut agent = template();
         agent.agent = "/nix/store/y-agent".into();
@@ -1193,7 +1027,7 @@ pub(crate) mod tests {
         let mut newer = template();
         newer.packages = "/nix/store/y-packages".into();
         newer.apps[0].bundle = "/nix/store/y-t3code-app".into();
-        newer.images.get_mut("ubuntu").unwrap().image = "/nix/store/y-ubuntu.img".into();
+        newer.image = "/nix/store/y-nixos.qcow2".into();
         let fresh = refreshed(&newer, &c).unwrap();
         assert_eq!(
             (fresh.packages.as_str(), fresh.apps[0].bundle.as_str()),
@@ -1208,17 +1042,16 @@ pub(crate) mod tests {
         let mut opt_in = t.clone();
         opt_in.apps.push(BootApp { id: "herdr".into(), port: None, ..t.apps[0].clone() });
         assert_eq!(refreshed(&opt_in, &old).unwrap().apps, t.apps, "and only those a new workspace has");
-        // A system no longer offered, or less memory than the host now
-        // boots with, keeps what the workspace was given.
+        // Less memory than the host now boots with keeps what the
+        // workspace was given.
         let mut fewer = newer.clone();
-        fewer.images.remove("ubuntu");
         fewer.limits.boot_mem_mib = c.max_mem_mib() + 1024;
         let kept = refreshed(&fewer, &c).unwrap();
-        assert_eq!(
-            (kept.os.as_str(), kept.seed.as_str(), kept.image.as_str()),
-            (c.os.as_str(), c.seed.as_str(), c.image.as_str())
-        );
         assert_eq!((kept.boot_mem_mib, kept.packages.as_str()), (c.max_mem_mib(), "/nix/store/y-packages"));
+        // One written when workspaces could be Ubuntu is written again
+        // without its system.
+        let legacy = Config { os: "nixos".into(), ..c.clone() };
+        assert_eq!(refreshed(&t, &legacy).unwrap(), c);
         let mut gone = template();
         gone.apps.clear();
         assert!(refreshed(&gone, &c).unwrap().apps.is_empty(), "an app no longer offered goes");
@@ -1258,14 +1091,30 @@ pub(crate) mod tests {
         let t = template();
         let mut hosts = t.clone();
         hosts.limits.max_memory = Ceiling::Auto;
-        let auto = Request { max_memory: Ceiling::Auto, ..request("ubuntu") };
-        for (t, req) in [(&t, request("ubuntu")), (&t, request("nixos")), (&hosts, auto)] {
+        let auto = Request { max_memory: Ceiling::Auto, ..request() };
+        for (t, req) in [(&t, request()), (&hosts, auto)] {
             let record = record_of(&req, "a", "10.232.0.130");
             let today = config_of(t, &req, "10.232.0.130", 60_600).unwrap();
-            assert_eq!(render(t, &record, 60_600).unwrap(), today, "{}", req.os);
-            assert_eq!(request_of(&record), req);
+            assert_eq!(render(t, &record, 60_600).unwrap(), today, "{:?}", req.max_memory);
+            assert_eq!(request_of(&record).unwrap(), req);
             assert_eq!(record_of_config(&today, "a"), record);
             assert_eq!(render_kept(t, &record, &today).unwrap(), today, "a start changes nothing");
+        }
+    }
+
+    /// A record from when workspaces could be Ubuntu: a NixOS one renders
+    /// as one without its system, an Ubuntu one into nothing.
+    #[test]
+    fn records_with_a_system() {
+        let t = template();
+        let record = record_of(&request(), "a", "10.232.0.130");
+        let today = render(&t, &record, 60_600).unwrap();
+        let nixos = Record { os: "nixos".into(), ..record.clone() };
+        assert_eq!(render(&t, &nixos, 60_600).unwrap(), today);
+        assert_eq!(render_kept(&t, &nixos, &today).unwrap(), today);
+        let ubuntu = Record { os: "ubuntu".into(), ..record };
+        for e in [render(&t, &ubuntu, 60_600).unwrap_err(), render_kept(&t, &ubuntu, &today).unwrap_err()] {
+            assert!(format!("{e:#}").contains("Ubuntu guests are no longer supported"), "{e:#}");
         }
     }
 
@@ -1284,7 +1133,7 @@ pub(crate) mod tests {
     fn every_config_counts() {
         let tmp = tempfile::tempdir().unwrap();
         let (nix, made) = (tmp.path().join("etc"), tmp.path().join("made"));
-        let c = config_of(&template(), &request("ubuntu"), "10.232.0.130", 60_600).unwrap();
+        let c = config_of(&template(), &request(), "10.232.0.130", 60_600).unwrap();
         let declared = Config { ip: "10.232.0.10".into(), self_service: false, ..c.clone() };
         for (dir, c) in [(&nix, &declared), (&made, &c)] {
             fs::create_dir_all(dir).unwrap();
@@ -1300,36 +1149,13 @@ pub(crate) mod tests {
 
     #[test]
     fn host_files() {
-        let c = config_of(&template(), &request("ubuntu"), "10.232.0.11", 60_600).unwrap();
+        let c = config_of(&template(), &request(), "10.232.0.11", 60_600).unwrap();
         let record: serde_json::Value = serde_json::from_str(&user_record(&c, 302)).unwrap();
         assert_eq!(record["userName"], "wb-samuel-silva-data");
         assert_eq!((record["uid"].as_u64(), record["gid"].as_u64()), (Some(60_600), Some(302)));
         let (netdev, network) = network_files(&c);
         assert!(netdev.contains("Name=wb0ae8000b\nKind=tap") && netdev.contains("User=wb-samuel-silva-data"));
         assert!(network.contains("Address=10.232.0.1/32") && network.contains("Destination=10.232.0.11/32"));
-    }
-
-    #[test]
-    fn seeds() {
-        let t = template();
-        let c = config_of(&t, &request("ubuntu"), "10.232.0.11", 60_600).unwrap();
-        let [(_, user), (_, network), (_, meta)] = seed_files(&t.images["ubuntu"].user_data, &c, "1").unwrap();
-        let user: serde_json::Value = serde_json::from_str(user.strip_prefix("#cloud-config\n").unwrap()).unwrap();
-        assert_eq!(user["hostname"], "samuel-silva-data");
-        assert_eq!(user["users"][0]["name"], "samuel.silva");
-        assert_eq!(user["users"][0]["ssh_authorized_keys"][0], c.ssh_authorized_keys[0]);
-        assert_eq!(user["write_files"][0]["content"], "User=samuel.silva");
-        let network: serde_json::Value = serde_json::from_str(&network).unwrap();
-        assert_eq!(network["ethernets"]["uplink"]["match"]["macaddress"], "02:00:0a:e8:00:0b");
-        assert!(meta.contains("samuel-silva-data-1"));
-        let id = seed_instance(&t.images["ubuntu"].user_data, &c).unwrap();
-        assert_eq!((id.len(), seed_instance(&t.images["ubuntu"].user_data, &c).unwrap()), (12, id.clone()));
-        let other = Config { nameservers: vec!["192.168.150.13".into()], ..c };
-        assert_ne!(
-            seed_instance(&t.images["ubuntu"].user_data, &other).unwrap(),
-            id,
-            "new nameservers, a new instance"
-        );
     }
 
     #[test]

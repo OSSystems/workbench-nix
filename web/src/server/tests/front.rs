@@ -136,7 +136,6 @@ fn on_node(name: &str, state: State) -> NodeWorkspace {
         workspace: Workspace {
             name: name.into(),
             configured: true,
-            os: "ubuntu".into(),
             state,
             unit: if running { "active" } else { "inactive" }.into(),
             vm: if running { "Running" } else { "-" }.into(),
@@ -233,7 +232,6 @@ pub(super) fn settings(dir: &Path) -> FrontSettings {
         api: Endpoint::Unix(dir.join(format!("node-{n}.sock"))),
     };
     let limits = Limits {
-        os: vec!["ubuntu".into()],
         boot_mem_mib: 2048,
         max_memory: Ceiling::Size(16),
         host_memory_gib: 0,
@@ -270,7 +268,6 @@ fn record(name: &str, owner: &str, node: &str, ip: &str) -> Record {
         owner: owner.into(),
         node: node.into(),
         ip: ip.into(),
-        os: "ubuntu".into(),
         max_memory: Ceiling::Size(16),
         disk_gib: 64,
         apps: vec!["t3code".into()],
@@ -525,8 +522,7 @@ async fn admins_pick_the_node() {
     );
     assert!(body.contains(r#"<option value="c" disabled>c · unreachable<"#), "{body}");
 
-    let form =
-        |node: &str| format!("name={}&os=ubuntu&memory_gib=8&disk_gib=64&apps%5B0%5D=t3code&node={node}", "carol");
+    let form = |node: &str| format!("name={}&memory_gib=8&disk_gib=64&apps%5B0%5D=t3code&node={node}", "carol");
     let request = f.fleet().paths().request("carol");
     for (node, why) in [("b", "closed"), ("c", "doesn"), ("z", "isn")] {
         let (code, h, _) = send(ui(&f.state), post("/api/create", "carol", ORIGIN, &form(node))).await;
@@ -559,7 +555,7 @@ async fn admins_pick_the_node() {
     assert_eq!(asked.node, "b", "the admin's pick, not placement's");
     assert_eq!(f.units.lock().unwrap().last().unwrap(), "workbench-create@carol.service");
 
-    let theirs = "name=alice-new&os=ubuntu&memory_gib=8&disk_gib=64&node=a";
+    let theirs = "name=alice-new&memory_gib=8&disk_gib=64&node=a";
     let mut quotas = BTreeMap::new();
     quotas.insert("alice", 5);
     let path = f.fleet().paths().quotas();

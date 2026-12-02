@@ -55,7 +55,6 @@ let
                 alice-scratch = {
                   owner = "alice";
                   ip = "10.232.0.11";
-                  sudo = false;
                   apps = [
                     "hello"
                     "term"

@@ -30,6 +30,9 @@ pub struct Record {
     pub node: String,
     /// Its address, in that node's subnet.
     pub ip: String,
+    /// Read and ignored but for [`Record::check_os`]: a record written
+    /// when workspaces could be Ubuntu has it.
+    #[serde(skip_serializing)]
     pub os: String,
     pub ssh_authorized_keys: Vec<String>,
     /// The most memory it grows to, or `auto`: its node's.
@@ -86,6 +89,11 @@ impl Record {
             return Err(format!("{}: a move from {:?} to {:?}", self.name, m.from, m.to));
         }
         Ok(())
+    }
+
+    /// Refuses one of an Ubuntu workspace, which nothing makes a config of.
+    pub fn check_os(&self) -> Result<(), String> {
+        crate::check_legacy_os(&self.os).map_err(|e| format!("{}: {e}", self.name))
     }
 
     /// Whether it is moving, after the switch or before.
@@ -412,7 +420,6 @@ mod tests {
             owner: "alice".into(),
             node: "a".into(),
             ip: "10.232.0.130".into(),
-            os: "ubuntu".into(),
             max_memory: Ceiling::Size(8),
             disk_gib: 64,
             apps: vec!["t3code".into()],
@@ -428,7 +435,7 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&r).unwrap(),
             concat!(
-                r#"{"name":"alice","owner":"alice","node":"a","ip":"10.232.0.130","os":"ubuntu","#,
+                r#"{"name":"alice","owner":"alice","node":"a","ip":"10.232.0.130","#,
                 r#""sshAuthorizedKeys":[],"maxMemoryGiB":8,"diskGiB":64,"apps":["t3code"]}"#
             )
         );
@@ -449,6 +456,25 @@ mod tests {
                 .unwrap();
         assert!(declared.declared && declared.validate().is_ok(), "a declared record needs no more");
         assert!(serde_json::from_str::<Record>(r#"{"name":"x","sudo":true}"#).is_err(), "unknown fields");
+    }
+
+    /// A record from when workspaces could be Ubuntu still loads, and is
+    /// written again without its system; an Ubuntu one is refused.
+    #[test]
+    fn records_with_a_system() {
+        let with = |os: &str| {
+            let mut v = serde_json::to_value(record()).unwrap();
+            v["os"] = os.into();
+            serde_json::from_value::<Record>(v).unwrap()
+        };
+        let nixos = with("nixos");
+        assert_eq!(nixos.check_os(), Ok(()));
+        assert!(nixos.validate().is_ok());
+        assert_eq!(serde_json::to_value(&nixos).unwrap(), serde_json::to_value(record()).unwrap(), "no os");
+        let ubuntu = with("ubuntu");
+        assert!(ubuntu.validate().is_ok(), "it still lists, and goes");
+        assert!(ubuntu.check_os().unwrap_err().contains("Ubuntu guests are no longer supported"));
+        assert_eq!(record().check_os(), Ok(()));
     }
 
     #[test]
