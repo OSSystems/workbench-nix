@@ -75,6 +75,10 @@ let
       ];
       headers = [ "authorization" ];
       query = [ "wsTicket" ];
+      desktop = {
+        name = "T3 Code desktop";
+        link = "t3code://pair?pairingUrl=@link@";
+      };
     };
   };
 
@@ -246,6 +250,29 @@ let
                 default = [ ];
                 example = [ "wsTicket" ];
                 description = "Query parameters that carry it, as WebSocket upgrades do.";
+              };
+              desktop = mkOption {
+                default = null;
+                description = ''
+                  Its desktop app, which a one-time link from `openLink`
+                  pairs: the web UI's Open in `<name>`.
+                '';
+                type = types.nullOr (
+                  types.submodule {
+                    options = {
+                      name = mkOption {
+                        type = types.str;
+                        example = "T3 Code desktop";
+                        description = "What people call it.";
+                      };
+                      link = mkOption {
+                        type = types.str;
+                        example = "t3code://pair?pairingUrl=@link@";
+                        description = "The address that opens it, with `@link@` for the one-time link, URL-encoded.";
+                      };
+                    };
+                  }
+                );
               };
             };
           }

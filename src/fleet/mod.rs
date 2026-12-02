@@ -288,7 +288,7 @@ pub struct FrontSettings {
 
 /// An app's own clients, such as a desktop or phone app, which can't sign
 /// on: requests the app checks itself, which reach it without single
-/// sign-on.
+/// sign-on, and how a one-time link opens its desktop app.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NativeClients {
@@ -302,6 +302,19 @@ pub struct NativeClients {
     /// Query parameters that carry it, as WebSocket upgrades do.
     #[serde(default)]
     pub query: Vec<String>,
+    /// Its desktop app, opened with a one-time link.
+    #[serde(default)]
+    pub desktop: Option<DesktopApp>,
+}
+
+/// A desktop app that a one-time link pairs.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DesktopApp {
+    /// What people call it: "Open in <name>".
+    pub name: String,
+    /// The address that opens it, with `@link@` for the link, URL-encoded.
+    pub link: String,
 }
 
 impl NativeClients {
@@ -333,7 +346,28 @@ impl NativeClients {
         for q in &self.query {
             ensure!(!q.is_empty() && !q.contains(['&', '=', '#', ' ']), "nativeClients.{app}: invalid parameter {q:?}");
         }
+        if let Some(d) = &self.desktop {
+            let scheme = d.link.split_once("://").map_or("", |(s, _)| s);
+            ensure!(
+                !d.name.is_empty() && d.link.contains("@link@") && !scheme.is_empty() && scheme != "javascript",
+                "nativeClients.{app}.desktop: a name, and a link with a scheme and @link@"
+            );
+        }
         Ok(())
+    }
+
+    /// The address that opens the desktop app with `link`.
+    #[must_use]
+    pub fn desktop_link(&self, link: &str) -> Option<String> {
+        let d = self.desktop.as_ref()?;
+        let encoded: String = link
+            .bytes()
+            .map(|b| match b {
+                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
+                _ => format!("%{b:02X}"),
+            })
+            .collect();
+        Some(d.link.replace("@link@", &encoded))
     }
 }
 
@@ -591,7 +625,8 @@ pub(crate) mod tests {
                 "t3code": {
                     "paths": ["/.well-known/t3/environment", "/oauth/token"],
                     "headers": ["authorization"],
-                    "query": ["wsTicket"]
+                    "query": ["wsTicket"],
+                    "desktop": { "name": "T3 Code desktop", "link": "t3code://pair?pairingUrl=@link@" }
                 }
             }
         }))
@@ -624,7 +659,8 @@ pub(crate) mod tests {
         assert!(!is_subnet("10.232.0.0") && !is_subnet("10.232.01") && is_subnet("10.232.0"));
     }
 
-    /// What an app's own clients reach it with.
+    /// What an app's own clients reach it with, and its desktop app's
+    /// address.
     #[test]
     fn native_clients() {
         let dir = tempfile::tempdir().unwrap();
@@ -634,7 +670,8 @@ pub(crate) mod tests {
             serde_json::from_value(serde_json::json!({
                 "paths": ["/.well-known/t3/environment", "/oauth/token"],
                 "headers": ["authorization"],
-                "query": ["wsTicket"]
+                "query": ["wsTicket"],
+                "desktop": { "name": "T3 Code desktop", "link": "t3code://pair?pairingUrl=@link@" }
             }))
             .unwrap(),
         );
@@ -653,12 +690,19 @@ pub(crate) mod tests {
         assert!(!t3.lets_through("GET", "/ws?xwsTicket=abc", |_| false));
         assert!(t3.lets_through("OPTIONS", "/api/x", |h| h == "access-control-request-method"), "a preflight");
         assert!(!t3.lets_through("OPTIONS", "/api/x", |_| false));
+        assert_eq!(
+            t3.desktop_link("https://a--t3code.ws.example.com/pair#token=a b").unwrap(),
+            "t3code://pair?pairingUrl=https%3A%2F%2Fa--t3code.ws.example.com%2Fpair%23token%3Da%20b"
+        );
         let mut odd = documented.clone();
         odd.native_clients.insert("nope".into(), NativeClients::default());
         assert!(odd.validate().is_err(), "an app the fleet hasn't");
         let mut odd = documented.clone();
         odd.native_clients.get_mut("t3code").unwrap().headers.push("Authorization".into());
         assert!(odd.validate().is_err(), "headers are lowercase");
+        let mut odd = documented.clone();
+        odd.native_clients.get_mut("t3code").unwrap().desktop.as_mut().unwrap().link = "javascript://x@link@".into();
+        assert!(odd.validate().is_err());
     }
 
     #[test]

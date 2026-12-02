@@ -56,6 +56,14 @@ pub async fn make_device_link(ws: String, app: String) -> Result<DeviceLink, Ser
     state.device_link_action(&viewer, &ws, &app).await
 }
 
+/// The address that opens an app's desktop app, such as
+/// `t3code://pair?pairingUrl=…`, paired with a fresh one-time link.
+#[server(prefix = "/api", endpoint = "desktop-link")]
+pub async fn make_desktop_link(ws: String, app: String) -> Result<String, ServerFnError> {
+    let (state, viewer) = crate::server::request()?;
+    state.desktop_link_action(&viewer, &ws, &app).await
+}
+
 /// Gives a workspace made at run time the apps picked, and with `restart`
 /// restarts it into them. A form comes back to the list with it selected,
 /// or to its apps page with why not.

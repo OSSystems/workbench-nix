@@ -131,10 +131,11 @@ fn Icon(d: &'static str) -> impl IntoView {
 
 const ICON_BACK: &str = "m14 6-6 6 6 6";
 const ICON_OUT: &str = "M7 17 17 7M9 7h8v8";
-const ICON_PHONE: &str = "M9 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM11 17.5h2";
-const ICON_COPY: &str = "M10 8h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2ZM16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2";
 const ICON_LINK: &str =
     "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1";
+const ICON_DESKTOP: &str = "M4 5h16v11H4zM9 20h6M12 16v4";
+const ICON_PHONE: &str = "M9 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM11 17.5h2";
+const ICON_COPY: &str = "M10 8h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2ZM16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2";
 const ICON_PLUS: &str = "M12 5v14M5 12h14";
 const ICON_DOTS: &str = "M6 12h.01M12 12h.01M18 12h.01";
 const ICON_CONSOLE: &str = "m5 8 4 4-4 4M12 16h7";
@@ -1235,12 +1236,15 @@ fn AppRow(ws: Workspace, app: App, first: bool, owns: bool, device: Callback<(St
     }
 }
 
-/// An app's other ways in: on another device, with a new link, and its
-/// address to copy.
+/// An app's other ways in, each with a fresh one-time link: on another
+/// device, here again, as when its session here ended, and in its desktop
+/// app. None for an app without a sign-in of its own, which opens at its
+/// address.
 #[component]
 fn MoreMenu(ws: String, app: App, device: Callback<(String, String)>) -> impl IntoView {
-    let copied = RwSignal::new(false);
-    let url = app.url.clone().unwrap_or_default();
+    if !app.open_link {
+        return ().into_any();
+    }
     let page = format!("/w/{ws}/open/{}", app.id);
     let close = |ev: &leptos::ev::MouseEvent| {
         let menu = ev
@@ -1251,7 +1255,7 @@ fn MoreMenu(ws: String, app: App, device: Callback<(String, String)>) -> impl In
             let _ = m.remove_attribute("open");
         }
     };
-    let link = app.open_link.then(|| {
+    let other = {
         let (id, name) = (app.id.clone(), app.name.clone());
         view! {
             <a
@@ -1275,28 +1279,45 @@ fn MoreMenu(ws: String, app: App, device: Callback<(String, String)>) -> impl In
                 </button>
             </form>
         }
+    };
+    // The desktop app opens from the address the link is in: without
+    // JavaScript, the open page opens the app here instead.
+    let desktop = app.desktop.clone().map(|desktop| {
+        let (ws, id) = (ws.clone(), app.id.clone());
+        view! {
+            <a
+                href=page.clone()
+                rel="external"
+                on:click=move |ev| {
+                    ev.prevent_default();
+                    close(&ev);
+                    let (ws, id) = (ws.clone(), id.clone());
+                    leptos::task::spawn_local(async move {
+                        match api::make_desktop_link(ws, id).await {
+                            Ok(address) => {
+                                let _ = window().location().set_href(&address);
+                            }
+                            Err(e) => {
+                                let _ = window().alert_with_message(&format!("No link came back. {e}"));
+                            }
+                        }
+                    });
+                }
+            >
+                <Icon d=ICON_DESKTOP />
+                {format!("Open in {desktop}")}
+            </a>
+        }
     });
     view! {
         <details class="more">
             <summary class="btn" aria-label=format!("More for {}", app.name)>
                 <Icon d=ICON_DOTS />
             </summary>
-            <div class="pop">
-                {link}
-                <button
-                    type="button"
-                    on:click=move |ev| {
-                        let _ = window().navigator().clipboard().write_text(&url);
-                        copied.set(true);
-                        close(&ev);
-                    }
-                >
-                    <Icon d=ICON_COPY />
-                    {move || if copied.get() { "Address copied" } else { "Copy address" }}
-                </button>
-            </div>
+            <div class="pop">{other}{desktop}</div>
         </details>
     }
+    .into_any()
 }
 
 /// The dialog with a one-time link to an app for another device, and its

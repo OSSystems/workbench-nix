@@ -410,6 +410,7 @@ pkgs.testers.runNixOSTest {
     import json
     import re
     import shlex
+    import urllib.parse
 
     workspaces = ${builtins.toJSON workspaces}
     domain = "${domain}"
@@ -636,9 +637,14 @@ pkgs.testers.runNixOSTest {
             assert not state["authenticated"]
 
     with subtest("T3 Code's own apps reach it with its credentials, without signing on"):
-        # As its desktop or phone app does with a one-time link.
-        link = host.succeed("workbench open-link alice").strip()
-        token = link.removeprefix(f"{url('alice')}/pair#token=")
+        # As its desktop app does with the link the UI opens it with.
+        desktop = json.loads(client.succeed(
+            f"curl -sf {as_user('alice')} -H 'Accept: application/json' -H 'Origin: https://${domain}' "
+            "-d ws=alice -d app=t3code https://${domain}/api/desktop-link"
+        ))
+        prefix = "t3code://pair?pairingUrl=" + urllib.parse.quote(f"{url('alice')}/pair#token=", safe="")
+        assert desktop.startswith(prefix), desktop
+        token = urllib.parse.unquote(desktop.removeprefix(prefix))
         about = json.loads(client.succeed(f"curl -sf {url('alice')}/.well-known/t3/environment"))
         assert about["serverVersion"], about
         exchanged = json.loads(client.succeed(

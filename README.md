@@ -532,9 +532,10 @@ sign-in hook below, around `t3 auth pairing create`.
 T3 Code's desktop and phone apps reach it too, with nothing else to
 install: they can't sign on, so the front lets through what T3 Code checks
 itself, its bearer tokens and WebSocket tickets, and the discovery and
-token exchange before them (see `nativeClients` below). They pair with a
-one-time link, such as **Open on another device…**'s, whose QR code the
-phone scans.
+token exchange before them (see `nativeClients` below). In the web UI, the
+app's ⋯ menu has **Open in T3 Code desktop**, which hands the desktop app a
+fresh link, and **Open on another device…**, whose QR code the phone
+scans.
 
 T3 Code caps its agents' memory at a share of the RAM the machine has when
 an agent starts. A workspace boots with its boot memory and grows on demand
@@ -668,13 +669,16 @@ An app with the hook and clients of its own that can't sign on, such as a
 desktop or phone app, says in `nativeClients` what they reach it with:
 paths reached before there is a credential, and the headers and query
 parameters that carry one. The front lets those requests through without
-single sign-on, and the app's own sign-in is then all that guards them:
+single sign-on, and the app's own sign-in is then all that guards them.
+Its `desktop` gives the web UI an **Open in** for the desktop app, an
+address with `@link@` for the hook's link:
 
 ```nix
 services.workbench.fleet.apps.t3code.nativeClients = {
   paths = [ "/.well-known/t3/environment" "/oauth/token" ];
   headers = [ "authorization" ];
   query = [ "wsTicket" ];
+  desktop = { name = "T3 Code desktop"; link = "t3code://pair?pairingUrl=@link@"; };
 };
 ```
 

@@ -214,6 +214,8 @@ impl Fleet {
                     id: a.id,
                     name: a.name,
                     connect: a.connect,
+                    // The web UI says, from the settings.
+                    desktop: None,
                 })
                 .collect();
             ws.memory_auto = r.max_memory == Ceiling::Auto;

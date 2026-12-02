@@ -199,6 +199,10 @@ pub struct App {
     /// backticks.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub connect: Vec<String>,
+    /// Its desktop app, which a one-time link pairs, by name: the front
+    /// says, from its settings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub desktop: Option<String>,
 }
 
 /// A step of [`App::connect`] for a workspace at `host`, in pieces: text,
