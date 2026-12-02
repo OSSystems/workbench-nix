@@ -3,7 +3,8 @@
 # environment. A thread's root is an overlay of a read-only Ubuntu, with
 # the guest's homes, store, /tmp, /proc, /sys and /dev: what it installs
 # is its own. Outside a thread, or in a guest that doesn't isolate them,
-# COMMAND runs as it is.
+# COMMAND runs as it is. A COMMAND of --shell is the caller's login shell,
+# as the accounts of the root it runs in say.
 
 self=@out@/bin/wb-thread-exec
 base=@base@
@@ -15,16 +16,35 @@ die() {
   exit 1
 }
 
+# The login shell of UID in the accounts of ROOT, or /bin/sh if ROOT
+# hasn't it.
+login_shell() {
+  local name uid shell
+  while IFS=: read -r name _ uid _ _ _ shell; do
+    if [ "$uid" = "$2" ] && [ -n "$shell" ] && [ -x "$1$shell" ]; then
+      echo "$shell"
+      return
+    fi
+  done <"$1/etc/passwd"
+  echo /bin/sh
+}
+
 if [ "${1-}" != --enter ]; then
   [ $# -gt 0 ] || die "usage: wb-thread-exec COMMAND [ARG]..."
   id=${T3CODE_THREAD_ID-}
   if [ -z "$id" ] || [ "${WB_THREAD-}" = "$id" ] || [ ! -e /etc/wb/threads ]; then
+    if [ "$1" = --shell ]; then
+      shift
+      set -- "$(login_shell "" "$UID")" "$@"
+    fi
     exec "$@"
   fi
+  sudo=/run/wrappers/bin/sudo
+  [ -x "$sudo" ] || sudo=/usr/bin/sudo
   # The environment goes on a pipe: sudo would drop some of it, and
   # rewrite PATH and HOME.
   exec {env}< <(@env@ -0)
-  exec /usr/bin/sudo -n -C $((env + 1)) -- "$self" --enter "$env" "$id" "$PWD" "$@"
+  exec "$sudo" -n -C $((env + 1)) -- "$self" --enter "$env" "$id" "$PWD" "$@"
 fi
 
 shift
@@ -111,13 +131,52 @@ setup() {
     mount --make-rslave "$root/$d"
   done
 
-  # The base knows no one: the guest's accounts, the first time.
   if [ ! -e "$dir/base" ]; then
-    cp -p /etc/passwd /etc/group /etc/shadow /etc/gshadow "$root/etc/"
-    cp -a /etc/sudoers.d/. "$root/etc/sudoers.d/"
+    adopt
     echo "$pinned" >"$dir/base"
   fi
-  cp -L --remove-destination /etc/resolv.conf /etc/hosts /etc/hostname "$root/etc/"
+  for d in resolv.conf hosts; do
+    if [ -e "/etc/$d" ]; then
+      cp -L --remove-destination "/etc/$d" "$root/etc/"
+    fi
+  done
+  cat /proc/sys/kernel/hostname >"$root/etc/hostname"
+}
+
+# The base knows no one: the caller joins its accounts, with the groups of
+# theirs it has too, as the base's own tools add them, and sudo as root.
+# The guest's accounts would clash with the system ones of the base's
+# packages.
+adopt() {
+  local name uid gid gecos home shell group g members
+  while IFS=: read -r name _ uid gid gecos home shell; do
+    [ "$uid" != "$SUDO_UID" ] || break
+  done </etc/passwd
+  [ "$uid" = "$SUDO_UID" ] || die "uid $SUDO_UID has no account"
+  [ -x "$root$shell" ] || shell=/bin/bash
+  if ! inroot getent group "$gid" >/dev/null; then
+    while IFS=: read -r group _ g _; do
+      [ "$g" != "$gid" ] || break
+    done </etc/group
+    [ "$g" = "$gid" ] || group=$name
+    inroot groupadd --gid "$gid" "$group"
+  fi
+  if ! inroot getent passwd "$uid" >/dev/null; then
+    inroot useradd --no-create-home --uid "$uid" --gid "$gid" --home-dir "$home" \
+      --shell "$shell" --comment "$gecos" "$name"
+  fi
+  while IFS=: read -r group _ _ members; do
+    case ",$members," in *",$name,"*) ;; *) continue ;; esac
+    if inroot getent group "$group" >/dev/null; then
+      inroot usermod --append --groups "$group" "$name"
+    fi
+  done </etc/group
+  echo "$name ALL=(ALL:ALL) NOPASSWD: ALL" >"$root/etc/sudoers.d/90-workbench"
+  chmod 0440 "$root/etc/sudoers.d/90-workbench"
+}
+
+inroot() {
+  chroot "$root" /usr/bin/env PATH=/usr/sbin:/usr/bin:/sbin:/bin "$@"
 }
 
 mkdir -p "$state/threads" "$state/bases" "$run/threads" "$run/bases"
@@ -132,5 +191,22 @@ fi
 touch "$dir"
 exec {lock}<&-
 
+if [ "$1" = --shell ]; then
+  shift
+  set -- "$(login_shell "$root" "$SUDO_UID")" "$@"
+fi
+# The base's own commands, after the caller's: a NixOS guest's PATH has
+# none of the base's directories.
+path=PATH=
+for i in "${!vars[@]}"; do
+  if [[ ${vars[i]} == PATH=* ]]; then
+    path=${vars[i]}
+    unset 'vars[i]'
+  fi
+done
+for d in /usr/local/sbin /usr/local/bin /usr/sbin /usr/bin /sbin /bin; do
+  case ":${path#PATH=}:" in *":$d:"*) ;; *) path+=":$d" ;; esac
+done
+vars+=("${path/#PATH=:/PATH=}")
 exec chroot "$root" setpriv --reuid="$SUDO_UID" --regid="$SUDO_GID" --init-groups -- \
   env -i -C "$cwd" -- "${vars[@]}" PWD="$cwd" WB_THREAD="$id" "$@"
