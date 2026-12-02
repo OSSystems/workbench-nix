@@ -133,8 +133,6 @@ const ICON_BACK: &str = "m14 6-6 6 6 6";
 const ICON_OUT: &str = "M7 17 17 7M9 7h8v8";
 const ICON_PHONE: &str = "M9 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM11 17.5h2";
 const ICON_COPY: &str = "M10 8h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2ZM16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2";
-const ICON_LINK: &str =
-    "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1";
 const ICON_PLUS: &str = "M12 5v14M5 12h14";
 const ICON_DOTS: &str = "M6 12h.01M12 12h.01M18 12h.01";
 const ICON_CONSOLE: &str = "m5 8 4 4-4 4M12 16h7";
@@ -1199,7 +1197,7 @@ fn AppRow(ws: Workspace, app: App, first: bool, owns: bool, device: Callback<(St
                         <span><span class=dot></span>{label.clone()}{until}<Icon d=ICON_OUT /></span>
                         {first.then(|| view! { <kbd>"↵"</kbd> })}
                     </OpenButton>
-                    <MoreMenu ws=ws.name.clone() app device />
+                    <MoreMenu ws=ws.name.clone() app owns device />
                 </div>
             }
             .into_any()
@@ -1245,12 +1243,14 @@ fn AppRow(ws: Workspace, app: App, first: bool, owns: bool, device: Callback<(St
     }
 }
 
-/// An app's other ways in: on another device, with a new link, and its
-/// address to copy.
+/// An app's other ways in: on another device, and from the owner's
+/// computer over SSH, as its desktop app. None when it has neither.
 #[component]
-fn MoreMenu(ws: String, app: App, device: Callback<(String, String)>) -> impl IntoView {
-    let copied = RwSignal::new(false);
-    let url = app.url.clone().unwrap_or_default();
+fn MoreMenu(ws: String, app: App, owns: bool, device: Callback<(String, String)>) -> impl IntoView {
+    let computer = owns && !app.connect.is_empty();
+    if !app.open_link && !computer {
+        return ().into_any();
+    }
     let page = format!("/w/{ws}/open/{}", app.id);
     let close = |ev: &leptos::ev::MouseEvent| {
         let menu = ev
@@ -1276,14 +1276,15 @@ fn MoreMenu(ws: String, app: App, device: Callback<(String, String)>) -> impl In
                 <Icon d=ICON_PHONE />
                 "Open on another device…"
             </a>
-            <form method="post" action="/api/open" target="_blank">
-                <input type="hidden" name="ws" value=ws.clone() />
-                <input type="hidden" name="app" value=app.id.clone() />
-                <button>
-                    <Icon d=ICON_LINK />
-                    "Open with a new link"
-                </button>
-            </form>
+        }
+    });
+    // SSH to a workspace signs in as its owner: the way is theirs only.
+    let connect = computer.then(|| {
+        view! {
+            <a href=format!("/w/{ws}/connect/{}", app.id) rel="external">
+                <Icon d=ICON_TERMINAL />
+                "Connect from your computer…"
+            </a>
         }
     });
     view! {
@@ -1291,22 +1292,10 @@ fn MoreMenu(ws: String, app: App, device: Callback<(String, String)>) -> impl In
             <summary class="btn" aria-label=format!("More for {}", app.name)>
                 <Icon d=ICON_DOTS />
             </summary>
-            <div class="pop">
-                {link}
-                <button
-                    type="button"
-                    on:click=move |ev| {
-                        let _ = window().navigator().clipboard().write_text(&url);
-                        copied.set(true);
-                        close(&ev);
-                    }
-                >
-                    <Icon d=ICON_COPY />
-                    {move || if copied.get() { "Address copied" } else { "Copy address" }}
-                </button>
-            </div>
+            <div class="pop">{link}{connect}</div>
         </details>
     }
+    .into_any()
 }
 
 /// The dialog with a one-time link to an app for another device, and its
@@ -2361,7 +2350,7 @@ fn ConnectPage() -> impl IntoView {
 }
 
 /// The Connect page of an app the workspace `name` hasn't, or one that
-/// opens in a browser.
+/// opens only in a browser.
 #[component]
 fn NoTerminalApp(name: String) -> impl IntoView {
     set_status(404);
@@ -2445,7 +2434,13 @@ fn ConnectBody(viewer: Viewer, name: String, app: App, c: ConnectView) -> impl I
                 <div class="card wide">
                     <a class="back" href=format!("/?w={name}")><Icon d=ICON_BACK />"Workspaces"</a>
                     <h1>{app.name.clone()} " " <span class="ws mono">{name.clone()}</span></h1>
-                    <p class="lede">"Reached from your computer, over SSH through this host, not in a browser."</p>
+                    <p class="lede">
+                        {if app.url.is_some() {
+                            "Also reached from your computer, over SSH through this host."
+                        } else {
+                            "Reached from your computer, over SSH through this host, not in a browser."
+                        }}
+                    </p>
                     {steps}
                     <section class="devsec">
                         <h3 class="label">"Your devices"</h3>

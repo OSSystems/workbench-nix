@@ -288,7 +288,7 @@ workspace's host.
 https://<domain>/                    Workspaces
 https://<domain>/?w=<ws>             Workspaces, with <ws> in the side panel
 https://<domain>/w/<ws>/open/<app>   Open <app> of <ws>
-https://<domain>/w/<ws>/connect/<app>   Connect to <app> of <ws>, from a terminal
+https://<domain>/w/<ws>/connect/<app>   Connect to <app> of <ws>, from the person's computer
 https://<domain>/devices             The person's devices
 https://<domain>/w/<ws>/apps         The apps of a workspace made at run time
 https://<domain>/w/<ws>/console      Serial console
@@ -336,9 +336,12 @@ memory form in a dialog, its page without JavaScript), Disk on its node,
 its apps and the actions:
 
 - **Apps**: each app's **Open `<app>`**, the first primary (`↵`), and a ⋯
-  menu with **Open on another device…**, **Open with a new link** and
-  **Copy address**. An app that comes with the next restart shows
-  "T3 Code · after a restart", disabled. A workspace made at run time has
+  menu with **Open on another device…**, for an app that signs browsers
+  in, and, for its owner, **Connect from your computer…**, for an app with
+  `connect` steps, such as T3 Code's desktop app, which leads to its
+  Connect page; no menu when it has neither. An app that comes with the
+  next restart shows "T3 Code · after a restart", disabled. A workspace
+  made at run time has
   **Edit…** there, and without apps a dashed box, "No apps yet", with
   **Add an app…**; one from the Nix configuration says its console is the
   way in. An app without an address has **Connect to `<app>`…** instead,
@@ -827,7 +830,7 @@ just a page, current when loaded.
 | `GET` | `/w/<ws>/move` | the Move page, admins |
 | `POST` | `/api/move` | server function, admins: `ws`, `node`; `303` to `/host`, or to `/w/<ws>/move?error=<why>` |
 | `GET` | `/denied` | the page nginx shows at an app's address it refused |
-| `GET` | `/w/<ws>/connect/<app>` | the Connect page of an app without an address, its owner's |
+| `GET` | `/w/<ws>/connect/<app>` | the Connect page of an app without an address, or with `connect` steps, its owner's |
 | `GET` | `/api/connect` | server function: `ws`, `app`; a new code and the viewer's devices |
 | `GET` | `/devices` | the viewer's devices |
 | `POST` | `/api/revoke-device` | server function: `id`, `back`; `303` to `back` |

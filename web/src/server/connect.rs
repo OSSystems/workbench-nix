@@ -297,12 +297,12 @@ impl Devices {
 }
 
 impl AppState {
-    /// The Connect page of a workspace's app without an address: a fresh
-    /// code for the viewer and their devices, whose groups are noted as
-    /// single sign-on says them now. Only for the workspace's owner, as
-    /// its SSH server takes only the owner's certificates; and a code only
-    /// for an app there is to reach, as each one made drops the oldest
-    /// past [`MAX_CODES`].
+    /// The Connect page of a workspace's app reached over SSH, one without
+    /// an address or with steps of its own: a fresh code for the viewer
+    /// and their devices, whose groups are noted as single sign-on says
+    /// them now. Only for the workspace's owner, as its SSH server takes
+    /// only the owner's certificates; and a code only for an app there is
+    /// to reach, as each one made drops the oldest past [`MAX_CODES`].
     pub async fn connect_view(
         &self,
         viewer: &Viewer,
@@ -317,7 +317,7 @@ impl AppState {
                 StatusCode::FORBIDDEN,
             ));
         }
-        if ws.app(app).is_none_or(|a| a.url.is_some()) {
+        if ws.app(app).is_none_or(|a| a.url.is_some() && a.connect.is_empty()) {
             return Err(super::refuse(NO_TERMINAL_APP, StatusCode::NOT_FOUND));
         }
         self.devices.seen(&viewer.name, groups);

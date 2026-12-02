@@ -25,6 +25,8 @@ struct Fake {
     controlled: Arc<Mutex<Vec<(Verb, String)>>>,
     /// alice's workspace has Herdr too, an app without an address.
     herdr: bool,
+    /// alice's T3 Code is reached over SSH too, as its desktop app.
+    t3_connect: bool,
     open_link: Mutex<Option<Result<String, OpenLinkError>>>,
     /// Workspaces made at run time, besides the declared ones.
     made: Vec<Workspace>,
@@ -79,6 +81,9 @@ fn ws(name: &str, owner: &str, state: State) -> Workspace {
 impl Backend for Fake {
     fn list(&self) -> BoxFuture<'_, anyhow::Result<Vec<Workspace>>> {
         let mut alice = ws("alice", "alice", State::Running);
+        if self.t3_connect {
+            alice.apps[0].connect = vec!["In T3 Code, add an SSH environment with the host `@host@`.".into()];
+        }
         if self.herdr {
             alice.apps.push(App {
                 id: "herdr".into(),
@@ -905,6 +910,31 @@ async fn connect_and_devices() {
     let (code, _, _) = send(ui(&s), with_groups(get("/", "alice"), "admins")).await;
     assert_eq!(code, StatusCode::OK);
     assert_eq!(s.devices.of("alice")[0].groups, ["admins"], "as single sign-on says them now");
+}
+
+/// An app with an address and steps of its own, as T3 Code and its
+/// desktop app, is reached from its owner's computer too: its menu leads
+/// to its Connect page, for her only. The menu has no new link, nor an
+/// address to copy.
+#[tokio::test]
+async fn an_app_with_an_address_connects_too() {
+    let _turn = TURN.lock().await;
+    let s = state(Fake { t3_connect: true, ..Fake::default() });
+    let (_, _, panel) = send(ui(&s), get("/?w=alice", "alice")).await;
+    assert!(
+        panel.contains(r#"href="/w/alice/connect/t3code""#) && panel.contains("Connect from your computer…"),
+        "{panel}"
+    );
+    assert!(panel.contains("Open T3 Code") && panel.contains("Open on another device…"), "{panel}");
+    assert!(!panel.contains("Copy address") && !panel.contains("Open with a new link"), "{panel}");
+    let (code, _, body) = send(ui(&s), get("/w/alice/connect/t3code", "alice")).await;
+    assert_eq!(code, StatusCode::OK, "{body}");
+    assert!(body.contains("<code>alice.ws.test</code>") && body.contains("Also reached from your computer"), "{body}");
+
+    let (_, _, panel) = send(ui(&s), get("/?w=alice", "carol")).await;
+    assert!(panel.contains("Open T3 Code") && !panel.contains("/w/alice/connect/t3code"), "{panel}");
+    let (code, _, _) = send(ui(&s), get("/w/alice/connect/t3code", "carol")).await;
+    assert_eq!(code, StatusCode::FORBIDDEN, "SSH to alice's workspace signs in as alice");
 }
 
 /// A Connect page makes a code only for the workspace's owner, whose

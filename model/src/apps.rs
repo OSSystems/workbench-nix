@@ -76,7 +76,7 @@ pub struct BootApp {
     /// it is stopped.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub oneshot: bool,
-    /// How people reach it from a terminal: see [`App::connect`].
+    /// How people reach it over SSH: see [`App::connect`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub connect: Vec<String>,
 }
@@ -193,10 +193,11 @@ pub struct App {
     /// the agent answers.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub open_link: bool,
-    /// For an app without an address: how people reach it from a terminal
-    /// of a computer set up for it, one step each, with `@host@` for the
-    /// workspace's address, `@name@` for its name, and commands between
-    /// backticks.
+    /// How people reach it over SSH from a computer set up for it, one
+    /// step each, with `@host@` for the workspace's address, `@name@` for
+    /// its name, and commands between backticks: the only way to an app
+    /// without an address, and another to one with, such as its desktop
+    /// app, when it has steps.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub connect: Vec<String>,
 }
