@@ -529,10 +529,7 @@ async fn admins_pick_the_node() {
     assert_eq!(code, StatusCode::OK);
     assert!(body.contains(r#"<select name="node">"#), "{body}");
     assert!(body.contains(r#"<option value="a" selected>a · 34 GiB free"#), "{body}");
-    assert!(
-        body.contains(r#"<option value="b" disabled>b · closed · 34 GiB free · its workspaces up to 16 GiB"#),
-        "{body}"
-    );
+    assert!(body.contains(r#"<option value="b" disabled>b · closed · 34 GiB free · workspaces' max 16 GiB"#), "{body}");
     assert!(body.contains(r#"<option value="c" disabled>c · unreachable<"#), "{body}");
 
     let form = |node: &str| format!("name={}&memory_gib=8&disk_gib=64&apps%5B0%5D=t3code&node={node}", "carol");
@@ -673,7 +670,7 @@ async fn admins_move_workspaces() {
         body.contains(r#"value="b""#) && !body.contains(r#"value="a""#) && !body.contains(r#"value="c""#),
         "{body}"
     );
-    assert!(body.contains("down while its disk is copied") && body.contains("No room"), "{body}");
+    assert!(body.contains("Down while its disk is copied") && body.contains("No room"), "{body}");
     let (code, _, _) = send(ui(&f.state), member(get("/w/alice-dev/move", "alice"))).await;
     assert_eq!(code, StatusCode::FORBIDDEN, "admins only");
     let (_, _, body) = send(ui(&f.state), get("/host", "carol")).await;

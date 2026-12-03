@@ -720,7 +720,7 @@ pkgs.testers.runNixOSTest {
         assert out.split() == ["alice", "alice"], out
         guest("alice", "sudo journalctl -b | grep -q 'Accepted publickey for alice .* ED25519-CERT'")
         devices = client.succeed(f"curl -sf {as_user('alice')} https://${domain}/devices")
-        assert "<b>client</b>" in devices and "never used" not in devices, devices[:3000]
+        assert "<b>client</b>" in devices and "Never used" not in devices, devices[:3000]
 
     with subtest("bob's credential reaches his workspace, not alice's"):
         code = connect_code("bob", "bob", "herdr")

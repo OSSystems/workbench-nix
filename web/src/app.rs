@@ -272,11 +272,7 @@ fn Forbidden(viewer: Option<Viewer>) -> impl IntoView {
             <main class="solo">
                 <div class="card">
                     <h1>"This workspace isn't yours"</h1>
-                    <p>
-                        "It belongs to someone else, or it doesn't exist. You're signed in as "
-                        <b>{who}</b>
-                        "."
-                    </p>
+                    {(!who.is_empty()).then(|| view! { <p>"Signed in as " <b>{who}</b></p> })}
                     <div class="acts">
                         <a class="btn p" href="/">
                             "Your workspaces"
@@ -367,16 +363,9 @@ fn Live(initial: Snapshot) -> impl IntoView {
                         <div class="empty">
                             <div>
                                 <h2>"You don't have a workspace yet"</h2>
-                                <p>
-                                    "A workspace is a VM of your own on this host, with a disk that stays and the apps you open in the browser."
-                                    {move || {
-                                        if snap.with(|s| s.viewer.creates) {
-                                            " You can make one yourself."
-                                        } else {
-                                            " An administrator creates it; ask one to add you."
-                                        }
-                                    }}
-                                </p>
+                                <Show when=move || snap.with(|s| !s.viewer.creates)>
+                                    <p>"Ask an admin to make you one."</p>
+                                </Show>
                                 <Show when=move || snap.with(|s| s.viewer.creates)>
                                     <a class="btn p go" href="/new" rel="external">"New workspace"</a>
                                 </Show>
@@ -443,7 +432,7 @@ fn Live(initial: Snapshot) -> impl IntoView {
             <div class="banner" id="lost" hidden=move || lost.with(Option::is_none)>
                 <b>"Reconnecting…"</b>
                 " "
-                <span>"Showing the state at " <time>{move || lost.get().unwrap_or_default()}</time> "."</span>
+                <span>"As of " <time>{move || lost.get().unwrap_or_default()}</time></span>
             </div>
         </div>
     }
@@ -720,11 +709,11 @@ fn RestartText(name: String) -> impl IntoView {
         <h2 id=format!("restart-{name}-h")>"Restart " <span class="mono">{name.clone()}</span> "?"</h2>
         <dl>
             <dt>"Stops"</dt>
-            <dd>"Everything running in the VM. Open app tabs lose their connection for about a minute."</dd>
+            <dd>"Everything running in the VM. Open app tabs drop for about a minute."</dd>
             <dt>"Keeps"</dt>
             <dd>"Everything on its disk."</dd>
             <dt>"Brings"</dt>
-            <dd>"The apps and packages it has now, as the host has them."</dd>
+            <dd>"Its apps and packages, as the host has them now."</dd>
         </dl>
     }
 }
@@ -739,7 +728,7 @@ fn StopText(name: String) -> impl IntoView {
             <dt>"Keeps"</dt>
             <dd>"Everything on its disk."</dd>
             <dt>"Lasts"</dt>
-            <dd>"It stays stopped, also when the host reboots, until someone starts it."</dd>
+            <dd>"Stopped until someone starts it, even after a host reboot."</dd>
         </dl>
     }
 }
@@ -824,8 +813,8 @@ fn Peek(snap: RwSignal<Snapshot>, list: Memo<List>, name: String) -> impl IntoVi
                         view! {
                             <div class="note bad">
                                 <b>"Won't stay up."</b>
-                                {(ws.restarts > 0).then(|| format!(" The VM restarted {} times.", ws.restarts))}
-                                " Its console shows why."
+                                {(ws.restarts > 0).then(|| format!(" Restarted {} times.", ws.restarts))}
+                                " See its console."
                             </div>
                         }
                     })}
@@ -834,7 +823,7 @@ fn Peek(snap: RwSignal<Snapshot>, list: Memo<List>, name: String) -> impl IntoVi
                         view! {
                             <div class="note bad">
                                 <b>"Its node doesn't answer."</b>
-                                " What it shows is what it last said. Its actions wait until its node is back."
+                                " Last known state shown; actions wait for it."
                             </div>
                         }
                     })}
@@ -843,7 +832,7 @@ fn Peek(snap: RwSignal<Snapshot>, list: Memo<List>, name: String) -> impl IntoVi
                         view! {
                             <div class="note">
                                 <b>"Moving to another node."</b>
-                                " It is down while its disk is copied. Its actions wait until it's there."
+                                " Down while its disk is copied."
                             </div>
                         }
                     })}
@@ -851,13 +840,13 @@ fn Peek(snap: RwSignal<Snapshot>, list: Memo<List>, name: String) -> impl IntoVi
                     .then(|| {
                         view! {
                             <div class="note bad">
-                                <b>"Removed."</b>
+                                <b>"Removed from the configuration."</b>
                                 {format!(
-                                    " This workspace is no longer in the configuration; its disk is kept on {} until ",
+                                    " Its disk stays on {} until you run ",
                                     if ws.node.is_empty() { "its node".to_owned() } else { format!("node {}", ws.node) },
                                 )}
                                 <code>{format!("workbench destroy {}", ws.name)}</code>
-                                " runs there, and the front forgets it at its next boot or deploy."
+                                " there."
                             </div>
                         }
                     })}
@@ -876,7 +865,7 @@ fn Peek(snap: RwSignal<Snapshot>, list: Memo<List>, name: String) -> impl IntoVi
                                         class="btn sm"
                                         href=format!("/w/{}/memory", ws.name)
                                         rel="external"
-                                        aria-label=format!("Edit the memory of {}…", ws.name)
+                                        aria-label=format!("Edit memory of {}…", ws.name)
                                         on:click=move |ev| open_dialog(&ev, &id)
                                     >
                                         <Icon d=ICON_EDIT />
@@ -893,7 +882,7 @@ fn Peek(snap: RwSignal<Snapshot>, list: Memo<List>, name: String) -> impl IntoVi
                                             {format!(
                                                 " of {} GiB{}",
                                                 gib(ws.max_memory_bytes),
-                                                if ws.memory_auto { ", its node's" } else { "" },
+                                                if ws.memory_auto { " (auto)" } else { "" },
                                             )}
                                         </span>
                                         {edit}
@@ -1140,15 +1129,11 @@ fn AppsSection(ws: Workspace, offered: Vec<AppInfo>, owns: bool, device: Callbac
             view! {
                 <a class="btn" href=format!("/w/{name}/apps") rel="external" on:click=move |ev| open_dialog(&ev, &id)>
                     <Icon d=ICON_PLUS />
-                    "Add an app…"
+                    "Add app…"
                 </a>
             }
         });
-        let text = if editable {
-            "Add one to use this workspace from the browser. Until then, its console is the way in."
-        } else {
-            "Its console is the way in."
-        };
+        let text = "Use its console until it has one.";
         return view! {
             {head}
             <div class="none"><b>{if editable { "No apps yet" } else { "No apps" }}</b>{text}{add}</div>
@@ -1298,7 +1283,7 @@ fn MoreMenu(ws: String, app: App, device: Callback<(String, String)>) -> impl In
                                 let _ = window().location().set_href(&address);
                             }
                             Err(e) => {
-                                let _ = window().alert_with_message(&format!("No link came back. {e}"));
+                                let _ = window().alert_with_message(&format!("Couldn't make a link. {e}"));
                             }
                         }
                     });
@@ -1356,7 +1341,7 @@ fn DeviceDialog(name: String, make: (ServerAction<MakeDeviceLink>, RwSignal<Stri
             }
             Some(Err(e)) => view! {
                 <div class="err">
-                    <b>"No link came back."</b>
+                    <b>"Couldn't make a link."</b>
                     {e.to_string()}
                 </div>
             }
@@ -1367,13 +1352,7 @@ fn DeviceDialog(name: String, make: (ServerAction<MakeDeviceLink>, RwSignal<Stri
     view! {
         <dialog id=format!("device-{name}") class="dlg" aria-labelledby=format!("device-{name}-h")>
             <h2 id=format!("device-{name}-h")>"Open " {move || app.get()} " on another device"</h2>
-            <p class="small">
-                "Scan it with your phone, or send the link to yourself. It opens "
-                {move || app.get()}
-                " in "
-                <span class="mono">{name.clone()}</span>
-                " once, and whoever has it gets in."
-            </p>
+            <p class="small">"Works once, for whoever has it."</p>
             {body}
             <div class="acts">
                 <button class="btn q" type="button" on:click=move |ev| close_dialog(&ev)>
@@ -1403,10 +1382,9 @@ fn AppsForm(
             let url = workbench_model::apps::app_url(&ws.url, &a.id);
             let host = url.split_once("://").map_or(url.clone(), |(_, h)| h.to_owned());
             let opens = if a.terminal {
-                view! { <small>"Reached from your terminal, at " <span class="mono">{ws.host().to_owned()}</span> "."</small> }
-                    .into_any()
+                view! { <small>"Terminal · " <span class="mono">{ws.host().to_owned()}</span></small> }.into_any()
             } else {
-                view! { <small>"Opens in the browser at " <span class="mono">{host}</span> "."</small> }.into_any()
+                view! { <small>"Browser · " <span class="mono">{host}</span></small> }.into_any()
             };
             view! {
                 <label class="check">
@@ -1438,13 +1416,7 @@ fn AppsForm(
         <form class="form" method="post" action="/api/apps">
             <input type="hidden" name="ws" value=name.clone() />
             {boxes}
-            <p class="small">
-                {if stopped {
-                    "It boots with the apps it has. Nothing on its disk changes."
-                } else {
-                    "The VM boots with the apps it has; a change takes effect when it restarts. Nothing on its disk changes."
-                }}
-            </p>
+            {(!stopped).then(|| view! { <p class="small">"Changes take effect on the next restart."</p> })}
             <div class="acts">{cancel} {save}</div>
         </form>
     }
@@ -1461,13 +1433,13 @@ fn memory_input(lo: i64, hi: i64, auto: bool, value: String, then: &str, list: S
             <datalist id=list>
                 <option value="auto"></option>
             </datalist>
-            <small>{format!("GiB, {lo} to {hi}, or auto: as far as its node has memory, at most {hi} GiB now; {then}")}</small>
+            <small>{format!("GiB, {lo} to {hi}, or auto (its node's memory). {then}")}</small>
         }
         .into_any()
     } else {
         view! {
             <input name="memory_gib" type="number" min=lo max=hi required value=value />
-            <small>{format!("GiB, {lo} to {hi}; {then}")}</small>
+            <small>{format!("GiB, {lo} to {hi}. {then}")}</small>
         }
         .into_any()
     }
@@ -1509,23 +1481,17 @@ fn MemoryForm(
         <form class="form" method="post" action="/api/memory">
             <input type="hidden" name="ws" value=name.clone() />
             <label>
-                <span>"Memory, at most"</span>
+                <span>"Max memory"</span>
                 {memory_input(
                     lo,
                     hi,
                     auto,
                     now,
-                    &format!("it boots with {} GiB and grows as it needs", gib(ws.boot_memory_bytes)),
+                    &format!("Boots with {} GiB.", gib(ws.boot_memory_bytes)),
                     format!("memory-sizes-{name}"),
                 )}
             </label>
-            <p class="small">
-                {if stopped {
-                    "It grows up to it once it starts. Nothing on its disk changes."
-                } else {
-                    "The VM grows up to it once it restarts. Nothing on its disk changes."
-                }}
-            </p>
+            {(!stopped).then(|| view! { <p class="small">"Takes effect on the next restart."</p> })}
             <div class="acts">{cancel} {save}</div>
         </form>
     }
@@ -1822,9 +1788,9 @@ fn NodePanel(n: NodeSection, targets: Vec<Target>) -> impl IntoView {
     // Closed or not, whether it answers: a node closed for maintenance stays
     // closed while it is down.
     let (label, value, title) = if closed {
-        ("Reopen", "false", "It takes new workspaces and moves again.")
+        ("Reopen", "false", "Takes new workspaces and moves again")
     } else {
-        ("Close", "true", "It runs what it has, and takes neither new workspaces nor moves.")
+        ("Close", "true", "Stops new workspaces and moves; running ones stay")
     };
     let toggle = view! {
         <form method="post" action="/api/node">
@@ -1837,13 +1803,11 @@ fn NodePanel(n: NodeSection, targets: Vec<Target>) -> impl IntoView {
         (closed && n.state != NodeState::Closed).then(|| view! { <span class="ns closed">"closed"</span> });
     let says = match n.state {
         NodeState::Up => None,
-        NodeState::Closed => Some("Closed: it runs what it has, and takes neither new workspaces nor moves."),
-        NodeState::Unreachable => Some(
-            "It doesn't answer: its workspaces are Unreachable and their actions wait. Their apps answer while their VMs run.",
-        ),
-        NodeState::OtherVersion => Some(
-            "It is of another build, and isn't controlled until it's deployed. Its VMs run, and their apps answer.",
-        ),
+        NodeState::Closed => Some("Takes no new workspaces or moves."),
+        NodeState::Unreachable => {
+            Some("Not answering. Actions on its workspaces wait; their apps still answer while their VMs run.")
+        }
+        NodeState::OtherVersion => Some("Another build. Deploy it to control its workspaces; their apps still answer."),
     };
     let note = says.map(|text| {
         let class = if n.state == NodeState::Closed { "note" } else { "note bad" };
@@ -1855,7 +1819,7 @@ fn NodePanel(n: NodeSection, targets: Vec<Target>) -> impl IntoView {
             <Memory total=h.mem_total reserve=h.reserve free=h.free() pools />
             <p class="nodedisk">
                 {format!(
-                    "Disk: {} GiB free of {} GiB. Its workspaces may grow to {} GiB together.",
+                    "Disk free · {} of {} GiB · Workspaces' max memory · {} GiB",
                     disk_gib(h.disk_free),
                     disk_gib(h.disk_total),
                     gib(h.max_memory),
@@ -1873,7 +1837,7 @@ fn NodePanel(n: NodeSection, targets: Vec<Target>) -> impl IntoView {
         view! {
             <div>
                 <span></span>
-                <span class="small">"No workspace here."</span>
+                <span class="small">"No workspaces"</span>
             </div>
         }
         .into_any()
@@ -1923,8 +1887,7 @@ fn NodeRow(ws: Workspace, targets: Vec<Target>) -> impl IntoView {
     let act = if !ws.configured {
         view! { <span class="small">"not in the registry"</span> }.into_any()
     } else if !ws.self_service {
-        view! { <span class="small" title="Nix places it: change its node there and deploy.">"declared in Nix"</span> }
-            .into_any()
+        view! { <span class="small" title="Change its node in Nix and deploy">"declared in Nix"</span> }.into_any()
     } else if waits_for_node(ws.state) {
         view! { <span class="btn" aria-disabled="true">"Move…"</span> }.into_any()
     } else {
@@ -1975,7 +1938,7 @@ fn MoveForm(
     if !ws.self_service {
         return view! {
             {head}
-            <p>"Nix places it: change its " <code>"node"</code> " there and deploy, and the front moves it."</p>
+            <p>"Change its " <code>"node"</code> " in Nix and deploy."</p>
             <div class="acts">{cancel}</div>
         }
         .into_any();
@@ -1984,8 +1947,8 @@ fn MoveForm(
     let choices = if none {
         view! {
             <div class="none">
-                <b>"No other node takes it now."</b>
-                "Every other node is closed, doesn't answer or is of another build."
+                <b>"No node can take it now."</b>
+                "The others are closed, not answering or on another build."
             </div>
         }
         .into_any()
@@ -1998,7 +1961,7 @@ fn MoveForm(
                     <label class="check">
                         <input type="radio" name="node" value=t.name.clone() checked=i == 0 required />
                         <span><b class="mono">{t.name.clone()}</b></span>
-                        <small>{format!("{} GiB of memory free · {} GiB of disk free", gib(t.free), disk_gib(t.disk_free))}</small>
+                        <small>{format!("Memory {} GiB free · Disk {} GiB free", gib(t.free), disk_gib(t.disk_free))}</small>
                     </label>
                 }
             })
@@ -2008,8 +1971,8 @@ fn MoveForm(
     view! {
         {head}
         <p class="small">
-            {format!("On {} now. ", ws.node)}
-            "It is down while its disk is copied through the front, about 6 minutes for 40 GiB, and starts on the new node if it ran. Its address changes; its disk and apps don't."
+            {format!("Now on {}. ", ws.node)}
+            "Down while its disk is copied, about 6 min per 40 GiB. Its IP changes."
         </p>
         {(!error.is_empty()).then(|| view! { <div class="err"><b>{error.clone()}</b></div> })}
         <form class="form" method="post" action="/api/move">
@@ -2203,7 +2166,6 @@ fn OpenPage() -> impl IntoView {
             set_status(404);
             view! {
                 <h1><span class="mono">{name.clone()}</span>" has no app " <span class="mono">{id.clone()}</span></h1>
-                <p>"Its apps are on its panel."</p>
                 <div class="acts"><a class="btn p" href=format!("/?w={name}")>"Back to workspaces"</a></div>
             }
             .into_any()
@@ -2246,12 +2208,11 @@ fn OpenBody(ws: Workspace, app: App, error: String, detail: String) -> impl Into
     let url = app.url.clone().unwrap_or_default();
     let body = match kind.as_str() {
         "no-address" => view! {
-            <p>{format!("{an} has no address to open in a browser: you reach it from your terminal. Its panel says how.")}</p>
+            <p>{format!("{an} has no address to open in a browser. Reach it from your terminal.")}</p>
             <div class="acts"><a class="btn p" href=format!("/?w={name}")>{format!("Open {name}'s panel")}</a></div>
         }
         .into_any(),
         "" => view! {
-            <p>{format!("{an} has a sign-in of its own. This makes a one-time link for this browser and opens {an} with it.")}</p>
             <div class="acts">
                 <form method="post" action="/api/open">
                     <input type="hidden" name="ws" value=name.clone() />
@@ -2263,12 +2224,11 @@ fn OpenBody(ws: Workspace, app: App, error: String, detail: String) -> impl Into
         }
         .into_any(),
         "no-hook" => view! {
-            <p>{format!("{an} has no sign-in of its own: opening it is all it takes.")}</p>
             <div class="acts"><a class="btn p" href=url.clone()>{format!("Open {an}")} <Icon d=ICON_OUT /></a>{back}</div>
         }
         .into_any(),
         "stopped" => view! {
-            <div class="err"><b>{mono(name.clone())} " is stopped."</b>{format!("Start it, then open {an}.")}</div>
+            <div class="err"><b>{mono(name.clone())} " is stopped."</b></div>
             <div class="acts">
                 <ControlForm ws=name.clone() verb=Verb::Start class="p">{format!("Start {name}")}</ControlForm>
                 {back}
@@ -2278,7 +2238,7 @@ fn OpenBody(ws: Workspace, app: App, error: String, detail: String) -> impl Into
         "starting" => view! {
             <div class="err">
                 <b>{format!("{an} isn't answering in ")} {mono(name.clone())} " yet."</b>
-                "The workspace may still be starting: it takes longer on its first boot after an update."
+                "It may still be booting; the first boot after an update takes longer."
             </div>
             <div class="acts">
                 <a class="btn p" href=page rel="external">"Try again"</a>
@@ -2290,7 +2250,6 @@ fn OpenBody(ws: Workspace, app: App, error: String, detail: String) -> impl Into
         "coming" => view! {
             <div class="err">
                 <b>{format!("{an} comes with the next restart of ")} {mono(name.clone())} "."</b>
-                "The VM runs what it booted with."
             </div>
             <div class="acts">
                 <a class="btn p" href=format!("/w/{name}/restart")>{format!("Restart {name}…")}</a>
@@ -2299,7 +2258,7 @@ fn OpenBody(ws: Workspace, app: App, error: String, detail: String) -> impl Into
         }
         .into_any(),
         "timeout" => view! {
-            <div class="err"><b>{format!("{an} took too long to answer.")}</b>"No link came back within 90 seconds."</div>
+            <div class="err"><b>{format!("{an} didn't answer within 90 seconds.")}</b></div>
             <div class="acts">
                 <a class="btn p" href=page rel="external">"Try again"</a>
                 <a class="btn" href=console rel="external">"Console"</a>
@@ -2308,7 +2267,7 @@ fn OpenBody(ws: Workspace, app: App, error: String, detail: String) -> impl Into
         .into_any(),
         "not-a-link" => view! {
             <div class="err">
-                <b>{format!("{an} answered something that isn't a link to it.")}</b>
+                <b>{format!("{an} didn't return a link.")}</b>
                 "Its sign-in hook must print one URL on " {mono(url.clone())} "."
             </div>
             <div class="acts"><a class="btn p" href=page rel="external">"Try again"</a></div>
@@ -2381,7 +2340,6 @@ fn NoTerminalApp(name: String) -> impl IntoView {
             <main class="solo">
                 <div class="card">
                     <h1><span class="mono">{name.clone()}</span>{format!(" has {NO_TERMINAL_APP}")}</h1>
-                    <p>"Its apps are on its panel."</p>
                     <div class="acts"><a class="btn p" href=format!("/?w={name}")>"Back to workspaces"</a></div>
                 </div>
             </main>
@@ -2418,7 +2376,7 @@ fn ConnectBody(viewer: Viewer, name: String, app: App, c: ConnectView) -> impl I
     };
     let set_up = view! {
         <p class="stepnote">
-            {format!("In a terminal there, on Linux: it pairs the computer with you and sets ssh up for your workspaces. The code works once, for {CODE_MINUTES} minutes.")}
+            {format!("Run it in a terminal on that computer (Linux). The code works once, for {CODE_MINUTES} minutes.")}
         </p>
         <CopyBox text=install label="Copy the setup command".to_owned() />
     };
@@ -2455,7 +2413,6 @@ fn ConnectBody(viewer: Viewer, name: String, app: App, c: ConnectView) -> impl I
                 <div class="card wide">
                     <a class="back" href=format!("/?w={name}")><Icon d=ICON_BACK />"Workspaces"</a>
                     <h1>{app.name.clone()} " " <span class="ws mono">{name.clone()}</span></h1>
-                    <p class="lede">"Reached from your computer, over SSH through this host, not in a browser."</p>
                     {steps}
                     <section class="devsec">
                         <h3 class="label">"Your devices"</h3>
@@ -2510,7 +2467,7 @@ fn CopyBox(text: String, label: String) -> impl IntoView {
                 {move || match copied.get() {
                     None => "Copy",
                     Some(true) => "Copied",
-                    Some(false) => "Selected: copy it",
+                    Some(false) => "Selected. Copy it",
                 }}
             </button>
         </div>
@@ -2535,14 +2492,14 @@ fn DeviceList(devices: Vec<DeviceRow>, back: String) -> impl IntoView {
     let rows = devices
         .into_iter()
         .map(|d| {
-            let used = if d.last_used.is_empty() { "never used".to_owned() } else { format!("used {}", d.last_used) };
+            let used = if d.last_used.is_empty() { "Never used".to_owned() } else { format!("Used {}", d.last_used) };
             view! {
                 <form method="post" action="/api/revoke-device" data-device=d.id.clone()>
                     <input type="hidden" name="id" value=d.id.clone() />
                     <input type="hidden" name="back" value=back.clone() />
                     <div>
                         <b>{d.label.clone()}</b>
-                        <span class="small">{format!("set up {} · {used} · works until {}", d.created, d.expires)}</span>
+                        <span class="small">{format!("Set up {} · {used} · Expires {}", d.created, d.expires)}</span>
                     </div>
                     <button class="btn q bad" aria-label=format!("Revoke {}", d.label)>"Revoke"</button>
                 </form>
@@ -2568,10 +2525,10 @@ fn DevicesPage() -> impl IntoView {
                                 <div class="card wide">
                                     <h1>"Your devices"</h1>
                                     <p>
-                                        {format!("The computers set up to reach your workspaces from a terminal. Each works for {DEVICE_DAYS} days from when it was set up, while you sign in here at least every {GROUPS_DAYS} days; revoke one you no longer use, or have lost.")}
+                                        {format!("Each works for {DEVICE_DAYS} days, as long as you sign in here at least every {GROUPS_DAYS} days.")}
                                     </p>
                                     <DeviceList devices back="/devices".to_owned() />
-                                    <p class="small">"A workspace's app you reach from a terminal has a Connect page, which sets a computer up."</p>
+                                    <p class="small">"Add a computer from a terminal app's Connect page."</p>
                                     <div class="acts"><a class="btn q" href="/">"Back to workspaces"</a></div>
                                 </div>
                             </main>
@@ -2647,7 +2604,7 @@ fn ConsolePage() -> impl IntoView {
                     name=name.clone()
                     verb=Verb::Restart
                     stay=true
-                    note="The console stays open, so the boot menu shows here: any key stops its countdown."
+                    note="The boot menu shows here; any key stops its countdown."
                 />
             </div>
         }
@@ -2705,7 +2662,7 @@ fn node_choice(n: &NodeView) -> String {
     let state = if n.state == NodeState::Up { String::new() } else { format!(" · {}", n.state.label()) };
     match &n.host {
         Some(h) => format!(
-            "{}{state} · {} GiB free · its workspaces up to {} GiB · {} GiB of disk free",
+            "{}{state} · {} GiB free · workspaces' max {} GiB · {} GiB disk free",
             n.name,
             gib(h.free()),
             gib(h.max_memory),
@@ -2733,11 +2690,10 @@ fn NewForm(viewer: Viewer, new: NewView, filled: Filled) -> impl IntoView {
             .enumerate()
             .map(|(i, a)| {
                 let opens = if a.terminal {
-                    view! { <small>"Reached from your terminal, at " <span class="mono">"<name>.<domain>"</span> "."</small> }
-                        .into_any()
+                    view! { <small>"Terminal · " <span class="mono">"<name>.<domain>"</span></small> }.into_any()
                 } else {
                     view! {
-                        <small>"Opens in the browser at " <span class="mono">{format!("<name>--{}.<domain>", a.id)}</span> "."</small>
+                        <small>"Browser · " <span class="mono">{format!("<name>--{}.<domain>", a.id)}</span></small>
                     }
                     .into_any()
                 };
@@ -2754,7 +2710,6 @@ fn NewForm(viewer: Viewer, new: NewView, filled: Filled) -> impl IntoView {
             <fieldset>
                 <legend>"Apps"</legend>
                 {boxes}
-                <small>"What you open from the list. With none, the console is the way in; you can add one later."</small>
             </fieldset>
         }
     });
@@ -2772,7 +2727,6 @@ fn NewForm(viewer: Viewer, new: NewView, filled: Filled) -> impl IntoView {
             <label>
                 <span>"Node"</span>
                 <select name="node">{options}</select>
-                <small>"Where its VM runs and its disk stays, until an admin moves it. It starts on the one with the most memory free."</small>
             </label>
         }
     });
@@ -2782,13 +2736,13 @@ fn NewForm(viewer: Viewer, new: NewView, filled: Filled) -> impl IntoView {
     let quota = if left == 0 {
         view! {
             <div class="err">
-                <b>"You have all the workspaces your quota allows."</b>
-                {format!("Your quota is {}. Ask an admin for more, or destroy one.", new.quota)}
+                <b>{format!("You've used your quota of {}.", new.quota)}</b>
+                "Ask an admin for more, or destroy one."
             </div>
         }
         .into_any()
     } else {
-        view! { <p class="small">{format!("You may make {left} more of your quota of {}.", new.quota)}</p> }.into_any()
+        view! { <p class="small">{format!("Quota · {left} of {} left", new.quota)}</p> }.into_any()
     };
     view! {
         <div class="app">
@@ -2796,7 +2750,6 @@ fn NewForm(viewer: Viewer, new: NewView, filled: Filled) -> impl IntoView {
             <main class="solo">
                 <form class="card form" method="post" action="/api/create">
                     <h1>"New workspace"</h1>
-                    <p>"A VM of your own, with a disk that stays and the apps you pick. It boots once it's made."</p>
                     {quota}
                     {(!filled.error.is_empty()).then(|| view! { <div class="err"><b>{filled.error.clone()}</b></div> })}
                     <label>
@@ -2811,17 +2764,17 @@ fn NewForm(viewer: Viewer, new: NewView, filled: Filled) -> impl IntoView {
                         <textarea name="ssh_keys" class="mono" rows="3" spellcheck="false" placeholder="ssh-ed25519 AAAA… you@laptop">
                             {filled.keys.clone()}
                         </textarea>
-                        <small>"One per line, to reach it over SSH from the host. Optional."</small>
+                        <small>"Optional. One per line."</small>
                     </label>
                     <div class="pair">
                         <label>
-                            <span>"Memory, at most"</span>
+                            <span>"Max memory"</span>
                             {memory_input(
                                 l.min_memory_gib(),
                                 l.max_memory_gib(),
                                 l.memory_auto(),
                                 memory,
-                                &format!("it boots with {} GiB", gib(l.boot_mem_mib << 20)),
+                                &format!("Boots with {} GiB.", gib(l.boot_mem_mib << 20)),
                                 "memory-sizes".into(),
                             )}
                         </label>
@@ -2832,7 +2785,7 @@ fn NewForm(viewer: Viewer, new: NewView, filled: Filled) -> impl IntoView {
                         </label>
                     </div>
                     <div class="acts">
-                        <button class="btn p" disabled=left == 0>"Create"</button>
+                        <button class="btn p" disabled=left == 0>"Create workspace"</button>
                         <a class="btn q" href="/">"Cancel"</a>
                     </div>
                 </form>
@@ -2872,9 +2825,7 @@ fn DestroyPage(ws: Workspace, error: String, detail: String) -> impl IntoView {
         <h1>"Destroy " <span class="mono">{name.clone()}</span> "?"</h1>
         <dl>
             <dt>"Deletes"</dt>
-            <dd>"The VM, its disk and everything on it, for good."</dd>
-            <dt>"Keeps"</dt>
-            <dd>"Nothing. There is no undo."</dd>
+            <dd>"The VM and its disk, for good. There is no undo."</dd>
         </dl>
         {err}
         <form class="form" method="post" action="/api/destroy">
@@ -2916,7 +2867,7 @@ fn QuotasPanel(q: Quotas) -> impl IntoView {
         <section class="panel">
             <header>
                 <h2>"Quotas"</h2>
-                <span>{format!("workspaces people make themselves; {} each unless set here", q.default)}</span>
+                <span>{format!("Default · {}", q.default)}</span>
             </header>
             <div class="tbl quotas" role="table">
                 <div class="hd" role="row">

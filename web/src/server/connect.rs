@@ -391,12 +391,12 @@ pub(crate) fn unusable(state: &AppState, why: Unusable) -> Response {
     match why {
         Unusable::Unknown => refused(
             StatusCode::UNAUTHORIZED,
-            "This computer's credential doesn't work: it expired or was revoked. Set it up again from a workspace's Connect page.",
+            "This computer's credential expired or was revoked. Set it up again from a Connect page.",
         ),
         Unusable::Unconfirmed => refused(
             StatusCode::UNAUTHORIZED,
             &format!(
-                "You haven't signed in to {} for {GROUPS_DAYS} days: open it in your browser, then try again.",
+                "You haven't signed in to {} for {GROUPS_DAYS} days. Sign in in your browser, then try again.",
                 state.opts.origin
             ),
         ),
@@ -425,11 +425,11 @@ async fn pair(State(state): State<AppState>, body: axum::body::Bytes) -> Respons
         }
         Err(PairError::Code) => refused(
             StatusCode::FORBIDDEN,
-            "This code doesn't work: it expired, was used, or never was. Make another on a workspace's Connect page.",
+            "This code doesn't work: it expired or was used. Get a new one from the Connect page.",
         ),
         Err(PairError::TooMany) => refused(
             StatusCode::CONFLICT,
-            "You have all the computers you may. Revoke one on your devices page, then try again.",
+            "You've reached the device limit. Revoke one on your devices page, then try again.",
         ),
         Err(PairError::Failed(e)) => refused(StatusCode::INTERNAL_SERVER_ERROR, &e),
     }

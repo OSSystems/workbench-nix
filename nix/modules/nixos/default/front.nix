@@ -165,7 +165,7 @@ let
     fi
     case "$(uname -s)" in
       Linux) ;;
-      *) echo "workbench-connect runs on Linux only, for now." >&2; exit 1 ;;
+      *) echo "workbench-connect runs only on Linux." >&2; exit 1 ;;
     esac
     case "$(uname -m)" in
       x86_64 | amd64) arch=x86_64 ;;
@@ -173,7 +173,7 @@ let
       *) echo "workbench-connect has no build for $(uname -m)." >&2; exit 1 ;;
     esac
     if ! command -v ssh >/dev/null; then
-      echo "Install OpenSSH's client first: workbench-connect sets ssh up." >&2
+      echo "Install the OpenSSH client, then run this again." >&2
       exit 1
     fi
     tmp=$(mktemp -d)

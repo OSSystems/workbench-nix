@@ -206,7 +206,7 @@ impl AppState {
             Some(o) => refused(&told_outcome(viewer, &o)),
             None => refused(&ran.err().map_or_else(
                 || "The host said nothing of it.".to_owned(),
-                |e| format!("The host hasn't finished it, or couldn't: {e:#}. If it shows up in the list, it's yours."),
+                |e| format!("The host hasn't finished it, or couldn't: {e:#}. Check the list."),
             )),
         }
     }
@@ -428,9 +428,7 @@ impl AppState {
             }
             Err(Ran::Refused(o)) => refused(&o.error, StatusCode::UNPROCESSABLE_ENTITY),
             Err(Ran::Failed(e)) => refused(
-                &format!(
-                    "The front hasn't finished moving it, or couldn't: {e:#}. While it moves, the list shows it Moving."
-                ),
+                &format!("The front hasn't finished moving it, or couldn't: {e:#}. Check the list."),
                 StatusCode::BAD_GATEWAY,
             ),
             Err(Ran::Silent) => refused("The front said nothing of it.", StatusCode::BAD_GATEWAY),
