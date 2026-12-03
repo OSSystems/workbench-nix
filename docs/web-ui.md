@@ -1,43 +1,53 @@
 # Web UI
 
-The specification of workbench's web UI: what it shows, who may do what,
-and how each piece works on the front. The static mockup of every screen
-is [`web-ui/index.html`](web-ui/index.html); `workbench-web` implements
-it, and `services.workbench.front` sets it up.
+This is the specification of workbench's web UI. It covers what the UI
+shows, who may do what, and how each piece works on the front.
+
+- [`web-ui/index.html`](web-ui/index.html) is the static mockup of every
+  screen.
+- `workbench-web` implements it.
+- `services.workbench.front` sets it up.
 
 ## Premises
 
-- **One address.** The UI is at `https://<domain>`, each app of a
-  workspace with an address at `https://<ws>--<app>.<domain>`, and
-  `https://<ws>.<domain>` leads to the workspace's panel; over SSH,
-  `<ws>.<domain>` is the workspace. One certificate covers `<domain>` and
-  `*.<domain>`.
-- **A workspace is a VM; apps are what runs in it**, opened from outside
-  it, in the browser or from a terminal. None, one or several, and none is
-  its main one. See [Apps](#apps).
-- **Single sign-on everywhere.** Keycloak, through oauth2-proxy, guards the
-  UI and every workspace. Nobody reaches a workspace's app without signing in,
-  whatever the app does about accounts; a terminal gets in with a computer
-  set up from the UI, see [From a terminal](#from-a-terminal).
-- **Three roles, from the directory's groups.** A person sees and controls
-  the workspaces they own. Members of the self-service groups also create
-  their own, within a quota. Admins, members of the admin groups or names in
-  the Nix configuration, see and control all of them.
-- **No database.** State comes from the front's registry and every node at
-  once, as [multi-node.md](multi-node.md) has it: each node says what
-  `workbench status` collects there, from the configs, systemd and the
-  VMs' sockets. Besides, a few files the front writes: the quotas, the
-  closed nodes and the UI's paired devices. A host on its own is a front
-  and its one node, on one machine.
-- **Rendered on the server, hydrated in the browser.** A Leptos app in
-  Rust: the server renders every page, and the same components, compiled to
-  WebAssembly, take over in the browser for live updates, dialogs and
-  keyboard shortcuts. Actions are server functions, and their forms post
-  without JavaScript too. What the browser and the server exchange, and
-  the checks on it, are one crate's, `workbench-model`, compiled for both.
-- **Works on a phone.** The same pages at 360 px wide: the list becomes the
-  page and the side panel becomes its own screen.
-- **Dark and light**, following the system's setting.
+- The UI has one address, `https://<domain>`. Every other name hangs off
+  it:
+
+  | Name | Leads to |
+  |---|---|
+  | `https://<ws>--<app>.<domain>` | an app of a workspace, for each app with an address |
+  | `https://<ws>.<domain>` | the workspace's panel |
+  | `<ws>.<domain>`, over SSH | the workspace |
+
+  One certificate covers `<domain>` and `*.<domain>`.
+- A workspace is a VM. Apps are what runs in it, opened from outside it,
+  in the browser or from a terminal. A workspace has none, one or several
+  apps, and none of them is its main one. See [Apps](#apps).
+- Single sign-on guards everything. Keycloak, through oauth2-proxy, guards
+  the UI and every workspace. Nobody reaches a workspace's app without
+  signing in, whatever the app does about accounts. A terminal gets in
+  with a computer set up from the UI; see [From a terminal](#from-a-terminal).
+- Three roles come from the directory's groups:
+  - A person sees and controls the workspaces they own.
+  - Members of the self-service groups also create their own, within a
+    quota.
+  - Admins see and control all of them. An admin is a member of the admin
+    groups or a name in the Nix configuration.
+- There is no database. State comes from the front's registry and every
+  node at once, as [multi-node.md](multi-node.md) describes. Each node
+  reports what `workbench status` collects there, from the configs,
+  systemd and the VMs' sockets. The front also writes a few files: the
+  quotas, the closed nodes and the UI's paired devices. A host on its own
+  is a front and its one node, on one machine.
+- The server renders every page, and the browser hydrates it. The UI is a
+  Leptos app in Rust. The same components, compiled to WebAssembly, take
+  over in the browser for live updates, dialogs and keyboard shortcuts.
+  Actions are server functions, and their forms post without JavaScript
+  too. One crate, `workbench-model`, compiled for both sides, holds what
+  the browser and the server exchange and the checks on it.
+- The UI works on a phone. The same pages work at 360 px wide: the list
+  becomes the page, and the side panel becomes its own screen.
+- The UI is dark or light, following the system's setting.
 
 ## Identity
 
@@ -53,106 +63,135 @@ ssh ──► workbench-connect ──WebSocket──► nginx ──► workben
                                         a device's credential, the owner check
 ```
 
-- **oauth2-proxy** is the Keycloak client. It lives at `/oauth2/` on every
-  host name, so no workspace name is reserved, and its cookie is set on
-  `.<domain>` so one sign-in covers the UI and all workspaces. It runs with
-  `--set-xauthrequest` and a cookie named `_workbench_auth`.
-- **The user** is Keycloak's `preferred_username`, which must be the
-  person's LDAP uid: the same name workspaces have as `owner`. nginx takes it
-  from `X-Auth-Request-Preferred-Username` and passes it to `workbench-web`
-  as `X-Workbench-User`, overwriting whatever the browser sent.
-- **The groups** are the ID token's `groups` claim: Keycloak's client has a
-  group membership mapper (`full.path=false`), and the realm reads the groups
-  from LDAP. nginx passes `X-Auth-Request-Groups` as `X-Workbench-Groups`, a
-  comma-separated list, overwritten like the user. workbench never talks to
-  LDAP itself.
-- **Sessions are checked again every 5 minutes** (`--cookie-refresh=5m`):
-  oauth2-proxy refreshes the tokens with Keycloak, so a person removed from
-  a group, or from the directory, loses what it gave within minutes. The
-  session lives in Redis on the front, so the cookie is a small ticket that
-  survives the refresh without nginx passing a new one back.
-- **`workbench-web` listens only on unix sockets** that nginx's group can
-  reach, so that header cannot be forged.
-- **Signing out** is `/oauth2/sign_out`, which also ends the Keycloak session
+- oauth2-proxy is the Keycloak client.
+  - It lives at `/oauth2/` on every host name, so no workspace name is
+    reserved.
+  - Its cookie, `_workbench_auth`, is set on `.<domain>`, so one sign-in
+    covers the UI and all workspaces.
+  - It runs with `--set-xauthrequest`.
+- The user is Keycloak's `preferred_username`. It must be the person's
+  LDAP uid, the same name workspaces have as `owner`. nginx takes it from
+  `X-Auth-Request-Preferred-Username` and passes it to `workbench-web` as
+  `X-Workbench-User`, overwriting whatever the browser sent.
+- The groups are the ID token's `groups` claim. Keycloak's client has a
+  group membership mapper (`full.path=false`), and the realm reads the
+  groups from LDAP. nginx passes `X-Auth-Request-Groups` as
+  `X-Workbench-Groups`, a comma-separated list, and overwrites it like the
+  user. workbench never talks to LDAP itself.
+- Sessions are checked again every 5 minutes (`--cookie-refresh=5m`).
+  oauth2-proxy refreshes the tokens with Keycloak, so a person removed
+  from a group, or from the directory, loses what it gave within minutes.
+  The session lives in Redis on the front. The cookie is only a small
+  ticket, so it survives the refresh without nginx passing a new one back.
+- `workbench-web` listens only on unix sockets that nginx's group can
+  reach, so nobody can forge those headers.
+- Signing out is `/oauth2/sign_out`. It also ends the Keycloak session
   (`--backend-logout-url`).
 
 ### Workspaces behind SSO
 
-All apps of all workspaces share one virtual host, `*.<domain>`, so a
+All apps of all workspaces share one virtual host, `*.<domain>`. A
 workspace made at run time, or an app added to one, needs no nginx reload.
-It takes the workspace's name and the app's id from the host name,
-`<ws>--<app>`; workspace names have no `--`, and app ids no dash, so it
-reads one way. A host name without an app is sent to the workspace's
-panel. The rest has an `auth_request` to `workbench-web`'s authorization
-socket (`/run/workbench-web/authz.sock`, `GET /authz`). That gets the two
-names and the browser's cookies, and:
 
-1. asks oauth2-proxy (`/oauth2/auth`) who the cookie belongs to and their
-   groups;
-2. answers `401` when nobody is signed in (nginx redirects to
-   `/oauth2/start?rd=<the URL>`), `403` when the user may not use the
-   workspace (see [who may what](#who-may-what)) or it hasn't the app, `200`
-   otherwise. An app it has is one of its config's, or one the running VM
-   has that its next start leaves out;
-3. with the `200`, returns the app's address in `X-Workbench-Upstream`
-   (`<ip>:<port>`, from the registry), which nginx proxies to, and the
-   cookies minus `_workbench_auth*` in `X-Workbench-Cookie`, which nginx
-   sends to the app instead of the browser's. **The app never sees the SSO
-   cookie**, so code running in a workspace can't replay it against the UI
-   or another workspace.
+The virtual host reads the workspace's name and the app's id from the host
+name, `<ws>--<app>`. Workspace names have no `--` and app ids have no
+dash, so the name splits only one way. A host name without an app is sent
+to the workspace's panel.
 
-**An app's own clients.** A desktop or phone app can't sign on: it has no
-browser to follow Keycloak's pages, nor the SSO cookie. An app whose
-`nativeClients` says how they reach it (T3 Code's does) lets them in with
-what the app checks itself. With nobody signed in, the answer is `200`,
-for no one named, when the request, as nginx passes its method and URI in
-`X-Workbench-Method` and `X-Workbench-Uri`, is
+Every other request goes through an `auth_request` to `workbench-web`'s
+authorization socket (`/run/workbench-web/authz.sock`, `GET /authz`). The
+check gets the two names and the browser's cookies. Then it:
 
-- to one of its `paths`, reached before there is a credential: T3 Code's
-  discovery, `/.well-known/t3/environment`, and its token exchange,
-  `/oauth/token`, which takes a one-time link's token;
-- one with one of its `headers` or `query` parameters, not empty: T3
-  Code's `Authorization`, a bearer or DPoP-bound token, and `wsTicket`, a
-  WebSocket's;
-- a CORS preflight, `OPTIONS` with `Access-Control-Request-Method`, which
+1. Asks oauth2-proxy (`/oauth2/auth`) who the cookie belongs to and which
+   groups they are in.
+2. Answers:
+
+   | Answer | When |
+   |---|---|
+   | `401` | nobody is signed in; nginx redirects to `/oauth2/start?rd=<the URL>` |
+   | `403` | the user may not use the workspace (see [who may what](#who-may-what)), or the workspace hasn't the app |
+   | `200` | otherwise |
+
+   A workspace has an app when the app is in its config, or when the
+   running VM has it and its next start leaves it out.
+3. With a `200`, returns two headers:
+   - `X-Workbench-Upstream`: the app's address (`<ip>:<port>`, from the
+     registry). nginx proxies to it.
+   - `X-Workbench-Cookie`: the cookies minus `_workbench_auth*`. nginx
+     sends these to the app instead of the browser's.
+
+The app never sees the SSO cookie. Code running in a workspace therefore
+can't replay it against the UI or another workspace.
+
+#### An app's own clients
+
+A desktop or phone app can't sign on. It has no browser to follow
+Keycloak's pages, and no SSO cookie. An app whose `nativeClients` says how
+its clients reach it lets them in with what the app checks itself. T3
+Code's `nativeClients` does.
+
+nginx passes the request's method and URI in `X-Workbench-Method` and
+`X-Workbench-Uri`. With nobody signed in, the check answers `200`, for no
+one named, when the request is one of these:
+
+- A request to one of the app's `paths`, which a client reaches before it
+  has a credential. For T3 Code these are its discovery,
+  `/.well-known/t3/environment`, and its token exchange, `/oauth/token`,
+  which takes a one-time link's token.
+- A request with one of the app's `headers` or `query` parameters, not
+  empty. For T3 Code these are `Authorization`, a bearer or DPoP-bound
+  token, and `wsTicket`, a WebSocket's.
+- A CORS preflight: `OPTIONS` with `Access-Control-Request-Method`. It
   carries no credential and shows nothing.
 
-Anything else is `401`, as is such a request for a workspace or an app
-there isn't, which no one here may tell apart. The app's own sign-in is
-then all that guards those requests; one with the SSO cookie is decided
-as above. A one-time link is made only for those who may use the
-workspace, so a client's credential comes from one of them.
+Anything else is `401`. Such a request for a workspace or an app that
+doesn't exist is `401` too, so no one here can tell them apart. The app's
+own sign-in is then all that guards those requests. A request with the SSO
+cookie is decided as above. A one-time link is made only for those who may
+use the workspace, so a client's credential comes from one of them.
 
-The app's answers can't set a cookie for the whole domain either: nginx
-makes every `Domain` its host's, so a workspace's app can't put an SSO
-cookie of its choosing in a browser that way. Script in the app still can,
-since the workspaces share the domain: the most it does is sign that
-browser in as the app's owner, never as the person who opened it.
+#### Cookies an app sets
 
-What oauth2-proxy says about the SSO cookie, the user and the groups, is
-cached for 10 s per SSO cookie; the app's cookies are no part of the key.
-The decision and the address are made for each request, from that and the
-workspace's record. On a 403, nginx shows the UI's `/denied` page at the
-app's address, styled from `https://<domain>`: "isn't yours", or, for a
-workspace of the viewer's, that it has no such app and a link to its panel.
+An app's answers can't set a cookie for the whole domain. nginx makes
+every `Domain` its host's, so a workspace's app can't put an SSO cookie of
+its choosing in a browser that way. Script in the app still can, since the
+workspaces share the domain. The most it does is sign that browser in as
+the app's owner, never as the person who opened it.
 
-The check lives in `workbench-web`, not in nginx, so the registry, the
-groups, the admin list and the owner rule are in one tested place, which
-the tunnel to a workspace's SSH server asks too.
+#### Caching and the denied page
 
-The owner, the address and the apps are the registry's, never a node's:
-an app answers while its VM runs even when its node's API doesn't. An app
-the record no longer has still opens while the running VM has it, until
-its restart: the check tells it from a state collected within the last
-second, whoever asked for it, and collects one when it has none. While
-a workspace moves its VM is down, so the check answers `403` and the
-`/denied` page says so, with a `503`: "`<ws>` is moving to another node.
-It is down while its disk is copied, and its apps answer again once it's
-there."
+The check caches what oauth2-proxy says about the SSO cookie, the user and
+the groups for 10 s per SSO cookie. The app's cookies are not part of the
+key. The decision and the address are made for each request, from that
+answer and the workspace's record.
 
-An app without an address has nothing there: the check answers `403`, as
-for an app the workspace hasn't, and the page says it is reached from a
-terminal.
+On a 403, nginx shows the UI's `/denied` page at the app's address, styled
+from `https://<domain>`. The page says "isn't yours". For a workspace of
+the viewer's, it says instead that the workspace has no such app, with a
+link to its panel. The check always answers `403`; the page then has its own status:
+`403` for someone else's workspace, `404` for an app the workspace
+hasn't, and `503` while it moves.
+
+The check lives in `workbench-web`, not in nginx. That keeps the registry,
+the groups, the admin list and the owner rule in one tested place. The
+tunnel to a workspace's SSH server asks the same check.
+
+#### Where the check reads from
+
+The owner, the address and the apps come from the registry, never from a
+node. An app answers while its VM runs, even when its node's API doesn't.
+
+An app the record no longer has still opens while the running VM has it,
+until the VM restarts. The check tells this from a state collected within
+the last second, whoever asked for it. It collects one when it has none.
+
+While a workspace moves, its VM is down. The check answers `403`, and the
+`/denied` page says so, with a `503`: "`<ws>` is moving to another node. Its
+apps answer again once the move is done."
+
+An app without an address has nothing there. The check answers `403`, as
+for an app the workspace hasn't, and the page says the app is reached
+from a terminal.
 
 ### Who may what
 
@@ -164,38 +203,52 @@ terminal.
 | Admin: in `front.adminGroups`, or named in `front.admins` | every workspace, the host page with its nodes, the quotas, the memory and the moves of workspaces made at run time | their own, within their quota |
 
 A workspace made at run time is reachable by its owner only while the
-owner is in a self-service group: leaving the group cuts it off at the next
-session refresh, before the reconciliation below stops its VM.
+owner is in a self-service group. Leaving the group cuts the owner off at
+the next session refresh, before the reconciliation below stops the VM.
 
 ## Apps
 
-An app is what runs in a workspace and is opened from outside it. One with
-a port is opened from a browser, at an address of its own,
-`<ws>--<app>.<domain>`, so each is an origin of its own and their cookies
-never mix. One without, such as herdr's runtimes, is reached from a
-terminal of the person's own computer, over SSH through the front. The
-fleet offers them, `services.workbench.fleet.apps`; each workspace says which it has,
-from none to all, and has those whose `default` is true unless it says
-otherwise. T3 Code, `t3code`, is opened in the browser, and every workspace
-has it by default; Herdr, `herdr`, and Herdr app, `herdrcore`, are reached
-from a terminal, and workspaces opt into them.
+An app is what runs in a workspace and is opened from outside it. There
+are two kinds:
 
-An app is a bundle the node shares with the guest at `config/apps/<id>`:
-`bin/serve`, which the guest agent runs at every boot as the owner, as a
-unit of its own, `workspace-app-<id>`, with `APP_PORT` and `APP_URL` for
-an app with an address, and the owner's user manager, which lingers, at
-`XDG_RUNTIME_DIR`; and, if the app has a sign-in of its own,
-`bin/open-link`, which prints a one-time link that signs a browser in to
-it. systemd restarts a server when it ends; a oneshot app's `serve`, such
-as Herdr app's, starts what it runs as user services and ends, and its unit
-stays active.
+- An app with a port opens in a browser, at its own address,
+  `<ws>--<app>.<domain>`. Each app is an origin of its own, so their
+  cookies never mix.
+- An app without a port, such as herdr's runtimes, is reached over SSH
+  through the front, from a terminal on the person's own computer.
 
-**What the VM booted with stays until it restarts.** The record and the
+The fleet offers apps in `services.workbench.fleet.apps`. Each workspace
+says which it has, from none to all. Unless it says otherwise, a workspace
+has the apps whose `default` is true.
+
+| App | Id | Reached | Default |
+|---|---|---|---|
+| T3 Code | `t3code` | in the browser | every workspace has it |
+| Herdr | `herdr` | from a terminal | workspaces opt in |
+| Herdr app | `herdrcore` | from a terminal | workspaces opt in |
+
+An app is a bundle the node shares with the guest at `config/apps/<id>`.
+It holds:
+
+- `bin/serve`. The guest agent runs it at every boot as the owner, as a
+  unit of its own, `workspace-app-<id>`. An app with an address gets
+  `APP_PORT` and `APP_URL`. `XDG_RUNTIME_DIR` points at the owner's user
+  manager, which lingers.
+- `bin/open-link`, if the app has a sign-in of its own. It prints a
+  one-time link that signs a browser in to the app.
+
+systemd restarts a server when it ends. A oneshot app's `serve`, such as
+Herdr app's, starts what it runs as user services and ends. Its unit stays
+active.
+
+### What waits for a restart
+
+The VM keeps what it booted with until it restarts. The record and the
 node's template say what the next start boots: the workspace's packages
 and its apps, each at a version. `workbench run` writes what it boots to
-`<runtimeDir>/booted.json` on the node. Their difference, computed on the
-front in one place, `workbench_model::apps::changes`, is everything that
-waits for a restart:
+`<runtimeDir>/booted.json` on the node. The difference between the two is
+everything that waits for a restart. The front computes it in one place,
+`workbench_model::apps::changes`:
 
 | Change | Comes from | The panel says |
 |---|---|---|
@@ -204,78 +257,105 @@ waits for a restart:
 | `appUpdated` | another bundle, port or kind (oneshot) | "A new version of T3 Code comes with the next restart." |
 | `packages` | another packages bundle: what is on the PATH | "New packages come with the next restart." |
 
-The agent is apart from the packages: a newer workbench brings a newer
-agent with the next start, and is no change.
+The agent is separate from the packages. A newer workbench brings a newer
+agent with the next start, and that is not a change.
 
-A VM that doesn't run has no changes: its next start boots the record
-whatever it is. Each app's stage, ready, coming, going or updating, and
-whether it opens now, follow from the changes; the UI renders them and
-decides nothing. Anything else a restart brings later, such as memory, is
-one more kind of change.
+A VM that doesn't run has no changes: its next start boots the record,
+whatever it holds. Each app's stage follows from the changes: ready,
+coming, going or updating, and whether it opens now. The UI renders the
+stages and decides nothing. Anything else a restart brings later, such as
+memory, becomes one more kind of change.
 
-A VM a node from before apps started left `<runtimeDir>/app` instead: it
-runs no app the node knows of, so its apps come with its next restart.
+A VM started by a node from before apps left `<runtimeDir>/app` instead.
+It runs no app the node knows of, so its apps come with its next restart.
 
 ## From a terminal
 
-An app without an address is reached over SSH, from a terminal of the
-person's own computer, with nothing but HTTPS to the front between them: no
-key to register, no port to open. The person's computer gets in with a
+An app without an address is reached over SSH, from a terminal on the
+person's own computer. Only HTTPS to the front sits between them. There is
+no key to register and no port to open. The computer gets in with a
 credential the UI gave it, which stands in for single sign-on.
 
-**Certificate authorities.** The front has two SSH CAs in
-`<stateDir>/ssh`, which `workbench-ssh-ca.service` makes once: the host
-CA, root's, and the user CA, which only `workbench-web` reads. At every
-start, the front signs the workspace's host key, which it keeps in
-`<stateDir>/ssh/hosts/<ws>`, for `<ws>.<domain>`, and gives it to the
-node, whose `workbench run` shares it root-only in the secrets share. The guest's sshd serves it, and trusts
-the user CA's keys for the owner only: `ssh/principals/<owner>`, in the
-config share, is the one `AuthorizedPrincipalsFile`, with the owner's
-name, so a certificate never signs in as another account, root included.
-The owner's keys from the Nix configuration work as well.
+### Certificate authorities
 
-**Pairing.**
+The front has two SSH CAs in `<stateDir>/ssh`, which
+`workbench-ssh-ca.service` makes once:
+
+- the host CA, root's;
+- the user CA, which only `workbench-web` reads.
+
+At every start, the front signs the workspace's host key for
+`<ws>.<domain>`. The front keeps the host key in `<stateDir>/ssh/hosts/<ws>`
+and gives it to the node. The node's `workbench run` shares it root-only
+in the secrets share.
+
+The guest's sshd serves that host key. It trusts the user CA's keys for
+the owner only. `ssh/principals/<owner>`, in the config share, is the one
+`AuthorizedPrincipalsFile`, and it holds the owner's name. A certificate
+therefore never signs in as another account, root included. The owner's
+keys from the Nix configuration work as well.
+
+### Pairing
 
 1. A workspace's Connect page, behind single sign-on, makes a pairing
-   code: it works once, for 10 minutes, for the person signed in, and
+   code. The code works once, for 10 minutes, for the person signed in. It
    lives in `workbench-web`'s memory.
-2. On their computer, `curl -fsSL https://<domain>/connect/install.sh | sh
-   -s -- <code>` downloads `workbench-connect` for its architecture and
-   runs `workbench-connect setup <code>`, which installs it in
-   `~/.local/bin`.
-3. `setup` trades the code, `POST /connect/pair`, for a device
-   credential, which works for 30 days or until revoked, while the person
-   signs in to the UI at least every 7 days. The UI keeps its hash, never
-   the credential, in `/var/lib/workbench-web/devices.json`, with its
-   person, their groups, when single sign-on last said them, its label and
-   when it was made and last used. A person has at most 32.
-4. `setup` writes `~/.config/workbench`: the credential, `0600`, an
-   ed25519 key pair, `known_hosts` with `@cert-authority *.<domain>` and the
-   host CA, and `ssh_config`, which it includes at the top of
-   `~/.ssh/config`. For `Host *.<domain>`, it has the person as `User`,
-   `workbench-connect tunnel %h` as `ProxyCommand`, the key, its
-   certificate and those `known_hosts`.
+2. On their computer, the person runs:
 
-**Certificates.** `POST /connect/cert`, with the credential, signs the
-computer's public key with the user CA for 8 hours, with the person as
-its one principal. ssh loads its certificate before it runs `ProxyCommand`,
-so the tunnel would renew it too late; `ssh_config` has `Match exec
-"workbench-connect login"`, which ssh runs as it reads its configuration
-and which gets a new certificate when this one ends within 15 minutes.
+   ```sh
+   curl -fsSL https://<domain>/connect/install.sh | sh -s -- <code>
+   ```
 
-**The tunnel.** `GET /connect/ssh/<ws>` is a WebSocket, with the
-credential, to port 22 of the workspace's VM, which only its node and the
-front reach.
-At every connection it asks the access check's owner rule, from the same
-function, with the person and the groups single sign-on last gave them,
-and whether the VM runs; while it is open, it asks the device and the
-owner rule again every 30 seconds, and closes once either says no, so
-revoking a device ends its sessions. Then sshd lets in the person the
-certificate names, by name: an admin passes the tunnel to someone else's
-workspace, but not sshd.
+   The script downloads `workbench-connect` for the computer's
+   architecture and runs `workbench-connect setup <code>`, which installs
+   it in `~/.local/bin`.
+3. `setup` trades the code for a device credential, with
+   `POST /connect/pair`. The credential works for 30 days or until
+   revoked, while the person signs in to the UI at least every 7 days. The
+   UI keeps its hash, never the credential, in
+   `/var/lib/workbench-web/devices.json`, with:
+   - its person, their groups, and when single sign-on last reported them;
+   - its label;
+   - when it was made and last used.
+
+   A person has at most 32 devices.
+4. `setup` writes `~/.config/workbench`:
+   - the credential, `0600`;
+   - an ed25519 key pair;
+   - `known_hosts`, with `@cert-authority *.<domain>` and the host CA;
+   - `ssh_config`, which it includes at the top of `~/.ssh/config`. For
+     `Host *.<domain>`, it sets the person as `User`,
+     `workbench-connect tunnel %h` as `ProxyCommand`, the key, its
+     certificate and those `known_hosts`.
+
+### Certificates
+
+`POST /connect/cert`, with the credential, signs the computer's public key
+with the user CA. The certificate lasts 8 hours and has the person as its
+one principal.
+
+ssh loads its certificate before it runs `ProxyCommand`, so the tunnel
+would renew it too late. Instead, `ssh_config` has
+`Match exec "workbench-connect login"`. ssh runs it while it reads its
+configuration. It gets a new certificate when the current one ends within
+15 minutes.
+
+### The tunnel
+
+`GET /connect/ssh/<ws>` is a WebSocket, with the credential, to port 22 of
+the workspace's VM. Only the VM's node and the front reach that port.
+
+- At every connection, the tunnel asks the access check's owner rule,
+  through the same function, with the person and the groups single sign-on
+  last gave them. It also checks that the VM runs.
+- While the connection is open, it asks the device and the owner rule
+  again every 30 seconds. It closes once either says no, so revoking a
+  device ends its sessions.
+- Then sshd lets in the person the certificate names, by name. An admin
+  passes the tunnel to someone else's workspace, but not sshd.
 
 These endpoints are on a socket of their own, `connect.sock`, which nginx
-reaches without single sign-on; each checks what it is given:
+reaches without single sign-on. Each endpoint checks what it is given:
 
 | Endpoint | Checks |
 |---|---|
@@ -284,23 +364,32 @@ reaches without single sign-on; each checks what it is given:
 | `POST /connect/cert` | the credential |
 | `GET /connect/ssh/<ws>` | the credential, the owner rule and that the VM runs |
 
-**Devices.** `/devices`, from the user's menu, and the Connect page list
-the person's devices, with when each was set up, last used and works
-until, and revoke them. Every visit to the UI, the panel included, notes
-the person's groups for their devices as single sign-on says them then. A
-device whose person hasn't signed in for 7 days works no more until they
-do: someone removed from the directory or from a group loses the way in
-from a terminal within a week, as they lost it in the browser.
+### Devices
 
-**The apps.** Herdr, `herdr`, runs the TUI's server, `herdr server`, as
-any app; `herdr --remote <ws>.<domain>` attaches to it. Herdr app,
-`herdrcore`, is oneshot: it imports the workspace's environment and
-secrets into the owner's user manager, then runs `hc server start`, which
-starts herdr-core's core as a user service, and its terminals' holders
-after it; herdr-app's Add machine and `hc machine add <ws>.<domain>`
-reach it. Their commands find themselves over SSH: the guest's
-`/etc/set-environment`, which bash reads for SSH commands, puts the
+`/devices`, from the user's menu, and the Connect page list the person's
+devices. Each shows when it was set up, when it was last used and until
+when it works. Both pages revoke devices.
+
+Every visit to the UI, the panel included, records the person's groups for
+their devices, as single sign-on reports them then. A device whose person
+hasn't signed in for 7 days stops working until they do. Someone removed
+from the directory or from a group loses the way in from a terminal within
+a week, as they lost it in the browser.
+
+### Herdr and Herdr app
+
+- Herdr, `herdr`, runs the TUI's server, `herdr server`, as any app does.
+  `herdr --remote <ws>.<domain>` attaches to it.
+- Herdr app, `herdrcore`, is oneshot. It imports the workspace's
+  environment and secrets into the owner's user manager. Then it runs
+  `hc server start`, which starts herdr-core's core as a user service, and
+  its terminals' holders after it. herdr-app's Add machine and
+  `hc machine add <ws>.<domain>` reach it.
+
+Their commands find themselves over SSH. bash reads the guest's
+`/etc/set-environment` for SSH commands, and that file puts the
 workspace's tools first on the `PATH`.
+
 `herdr update` and `hc update` say that a newer one comes with the
 workspace's host.
 
@@ -313,6 +402,7 @@ https://<domain>/w/<ws>/open/<app>   Open <app> of <ws>
 https://<domain>/w/<ws>/connect/<app>   Connect to <app> of <ws>, from a terminal
 https://<domain>/devices             The person's devices
 https://<domain>/w/<ws>/apps         The apps of a workspace made at run time
+https://<domain>/w/<ws>/memory       The memory of a workspace made at run time
 https://<domain>/w/<ws>/console      Serial console
 https://<domain>/host                The nodes and the quotas (admins)
 https://<domain>/new                 New workspace (self-service)
@@ -322,18 +412,23 @@ https://<domain>/w/<ws>/move         Move a workspace to another node (admins)
 
 ### Workspaces (`/`)
 
-A top bar with the mark, a field that finds a workspace by name (`Ctrl K`
-or `/`) and the user's menu (**Your devices**, **Sign out**). A sidebar with **Workspaces**,
-**Host** (admins only), and under **Yours** the user's workspaces with
-their status dot. The main area lists workspaces in
-groups by state (Failing, Unreachable, Changing, Starting, Running,
-Stopped), with chips to filter by All, Running and Stopped. Changing is
-Restarting, Stopping and Moving. Admins get a chip for
-**Mine** and an Owner column.
+The top bar has:
 
-A row has the status dot, the name, a short note (its apps, "T3 Code after
-a restart", "no apps", "booting", "since Nov 3"), the memory and one
-primary action:
+- the mark;
+- a field that finds a workspace by name (`Ctrl K` or `/`);
+- the user's menu (**Your devices**, **Sign out**).
+
+The sidebar has **Workspaces**, **Host** (admins only), and, under
+**Yours**, the user's workspaces with their status dot.
+
+The main area lists workspaces grouped by state: Failing, Unreachable,
+Changing, Starting, Running, Stopped. Changing covers Restarting, Stopping
+and Moving. Chips filter by All, Running and Stopped. Admins also get a
+chip for **Mine** and an Owner column.
+
+A row has the status dot, the name, a short note, the memory and one
+primary action. The note is, for example, its apps, "T3 Code after a
+restart", "no apps", "booting" or "since Nov 3".
 
 | State | Primary action |
 |---|---|
@@ -345,48 +440,71 @@ primary action:
 | Moving | none: "until it's there" |
 | Unreachable | none: "waiting for its node" |
 
-**A line along the bottom edge of each row is its memory:** its length is
-what the VM holds now out of the most it may grow to. Sage while running,
-amber while starting, red while failing; a stopped, moving or unreachable
-workspace has none.
+A line along the bottom edge of each row shows its memory. Its length is
+what the VM holds now, out of the most it may grow to. The line is sage
+while running, amber while starting and red while failing. A stopped,
+moving or unreachable workspace has no line.
 
-**The side panel** shows the selected workspace: name, status and since
-when, what waits for a restart, then Owner (admins), Node (admins),
-Memory (a meter with a tick at the boot size, and for an admin on
-a workspace made at run time **Edit…** at its right, which opens the
-memory form in a dialog, its page without JavaScript), Disk on its node,
-its apps and the actions:
+#### The side panel
 
-- **Apps**: each app's **Open `<app>`**, the first primary (`↵`), and a ⋯
-  menu, for an app that signs browsers in, with **Open on another
-  device…**, **Open with a new link** and, for one with a desktop app,
-  **Open in `<it>`**. An app that comes with the next restart shows
-  "T3 Code · after a restart", disabled. A workspace made at run time has
-  **Edit…** there, and without apps a dashed box, "No apps yet", with
-  **Add an app…**; one from the Nix configuration says its console is the
-  way in. An app without an address has **Connect to `<app>`…** instead,
-  which leads to its Connect page; for an admin on someone else's
-  workspace, "`<app>` · from `<owner>`'s terminal", disabled, as SSH to it
-  signs in as its owner.
-- **Start `<ws>`**, when stopped
-- **Console** (`C`)
-- **Restart…** (`R`), unless it is stopped; primary when something waits
-  for it
-- **Stop…**, apart at the bottom below a rule, plain: its dialog says what
-  it costs
-- **Destroy…**, at the other end of that row, in red, only for a workspace
-  made at run time
+The side panel shows the selected workspace, in this order:
 
-On a phone the panel is a page of its own (`/?w=<ws>` with the list
+- name, status and since when;
+- what waits for a restart;
+- Owner (admins);
+- Node (admins);
+- Memory: a meter with a tick at the boot size. For an admin on a
+  workspace made at run time, **Edit…** sits at its right. It opens the
+  memory form in a dialog, or its page without JavaScript.
+- Disk on its node;
+- its apps;
+- the actions.
+
+The apps:
+
+- Each app has **Open `<app>`**. The first is primary (`↵`).
+- An app that signs browsers in has a ⋯ menu with **Open on another
+  device…** and **Open with a new link**. An app with a desktop app also
+  has **Open in `<it>`** there.
+- An app that comes with the next restart shows "T3 Code · after a
+  restart", disabled.
+- A workspace made at run time has **Edit…** there. Without apps, it shows
+  a dashed box, "No apps yet. Use its console until it has one.", with
+  **Add app…**. A workspace from the Nix configuration says only "No apps".
+- An app without an address has **Connect to `<app>`…** instead, which
+  leads to its Connect page. An admin on someone else's workspace sees
+  "`<app>` · from `<owner>`'s terminal", disabled, since SSH to it signs in
+  as its owner.
+
+The actions:
+
+- **Start `<ws>`**, when stopped.
+- **Console** (`C`).
+- **Restart…** (`R`), unless the workspace is stopped. It is primary when
+  something waits for it.
+- **Stop…**, set apart at the bottom below a rule, plain. Its dialog says
+  what it costs.
+- **Destroy…**, at the other end of that row, in red, only for a
+  workspace made at run time.
+
+On a phone, the panel is a page of its own (`/?w=<ws>` with the list
 hidden), reached by tapping a row.
 
-Keyboard: `J`/`K` move, `↵` opens, `C` opens the console, `R` restarts, `/` or `Ctrl K` focuses the command field. Shortcuts never act on
-their own; Restart and Stop still open their dialog.
+| Key | Does |
+|---|---|
+| `J`, `K` | move |
+| `↵` | opens |
+| `C` | opens the console |
+| `R` | restarts |
+| `/`, `Ctrl K` | focuses the command field |
+
+Shortcuts never act on their own: Restart and Stop still open their
+dialog.
 
 #### States
 
-The state of a workspace comes from its unit, the VM and the agent, as its
-node says them:
+A workspace's state comes from its unit, the VM and the agent, as its node
+reports them:
 
 | Unit `ActiveState`/`SubState` | VM | Agent | Shown as |
 |---|---|---|---|
@@ -397,402 +515,479 @@ node says them:
 | `failed`, or `activating`/`auto-restart` | | | **Failing** |
 
 The unit has `Restart=always`, so a VM that keeps crashing cycles through
-`activating`/`auto-restart`; that is Failing, not Starting. A state always
+`activating`/`auto-restart`. That is Failing, not Starting. A state always
 has a label, never only a color.
 
-Two more come from the registry and the nodes, never from systemd, and
-owners see them as anyone does, with nothing of nodes: not
-even in what a refusal says, where "Its node, a, doesn't answer" reads
-"Its node doesn't answer" for anyone but an admin:
+Two more states come from the registry and the nodes, never from systemd:
 
 | Registry, node | Shown as |
 |---|---|
 | a move under way | **Moving** |
 | its node doesn't answer, or is of another build | **Unreachable** |
 
-- **Loading:** skeleton rows, the first time only.
-- **Empty:** "You don't have a workspace yet", what one is, and **New
-  workspace** for whoever may create one; that an admin creates it for
-  everyone else.
-- **Starting:** "booting"; a workspace takes longer on its first boot after
-  an update, while it copies the apps onto its disk.
-- **Failing:** a notice in the panel: "The VM won't stay up. Its console
-  shows why." with **Console** and **Restart…**.
-- **Waiting for a restart:** what the next start changes, as above, with
+Owners see these states as anyone does, with nothing about nodes. That
+holds even in what a refusal says: "Its node, a, doesn't answer" reads
+"Its node doesn't answer" for anyone but an admin.
+
+What each case shows:
+
+- Loading: skeleton rows, the first time only.
+- Empty: "You don't have a workspace yet", what a workspace is, and **New
+  workspace** for whoever may create one. Everyone else is told that an
+  admin creates it.
+- Starting: "booting". A workspace takes longer on its first boot after an
+  update, while it copies the apps onto its disk.
+- Failing: a notice in the panel, "Won't stay up. Restarted 3 times. See
+  its console.", with **Console** and **Restart…**.
+- Waiting for a restart: what the next start changes, as above, with
   **Restart…** primary.
-- **Lost connection:** when the live updates drop, a bar says "Reconnecting…
-  Showing the state at 10:42." and actions stay enabled: they are plain
+- Lost connection: when the live updates drop, a bar says "Reconnecting…
+  As of 10:42". Actions stay enabled. They are plain
   forms, and their answer says if they failed.
-- **Moving:** a note in the panel, "Moving to another node. It is down
-  while its disk is copied. Its actions wait until it's there.", and its
-  actions, its apps included, shown disabled.
-- **Unreachable:** a note, "Its node doesn't answer. What it shows is what
-  it last said. Its actions wait until its node is back.", its last known
-  details greyed, and its actions disabled. The UI keeps in memory what
-  each workspace's node last said of it. An action posted anyway is
+- Moving: a note in the panel, "Moving to another node. Down while its
+  disk is copied.". Its actions,
+  its apps included, show disabled.
+- Unreachable: a note, "Its node doesn't answer. What it shows is what it
+  last said. Its actions wait until its node is back.". Its last known
+  details are greyed, and its actions are disabled. The UI keeps in memory
+  what each workspace's node last said of it. An action posted anyway is
   refused: "`<ws>`'s node doesn't answer".
 
 ### Open an app (`/w/<ws>/open/<app>`)
 
-Some apps have accounts of their own on top of single sign-on; T3 Code, for
-one, lets a browser in only after it follows a one-time link. The UI gets
-that link from the app and sends the browser to it, so the person never
-copies a credential:
+Some apps have accounts of their own on top of single sign-on. T3 Code,
+for one, lets a browser in only after it follows a one-time link. The UI
+gets that link from the app and sends the browser to it, so the person
+never copies a credential:
 
 1. **Open `<app>`** posts the workspace and the app to `/api/open`, in a
    new tab.
-2. `workbench-web` asks the workspace's node, which asks the guest agent
-   for a link (`op: "open-link"`, over vsock). The agent runs the app's `bin/open-link` as the owner; it prints
-   one URL and nothing else on stdout.
+2. `workbench-web` asks the workspace's node for a link. The node asks the
+   guest agent (`op: "open-link"`, over vsock). The agent runs the app's
+   `bin/open-link` as the owner, which prints one URL and nothing else on
+   stdout.
 3. The URL must be on the app's own origin. `workbench-web` answers
-   `303 See Other` to it, with `Cache-Control: no-store`. The link is never
-   shown and never logged.
-4. The browser remembers, in `localStorage`, that it opened `<ws>/<app>`,
-   so the next time **Open** is just the app's address. **Open with a new
+   `303 See Other` to it, with `Cache-Control: no-store`. The link is
+   never shown and never logged.
+4. The browser records in `localStorage` that it opened `<ws>/<app>`. The
+   next time, **Open** is just the app's address. **Open with a new
    link**, in the ⋯ menu, signs it in again.
 
-**Open on another device…** asks for the same link as data, for a dialog
-with its QR code and the link to copy: it works once, and whoever has it
-gets in. It needs JavaScript; without, the menu item leads to the open page.
-A phone's browser signs on, and T3 Code's phone app, which can't, reaches
-it as one of its own clients.
+**Open on another device…** asks for the same link as data. A dialog shows
+its QR code and the link to copy. The link works once, and whoever has it
+gets in. The dialog needs JavaScript; without it, the menu item leads to
+the open page. A phone's browser signs on. T3 Code's phone app can't, so
+it reaches the app as one of its own clients.
 
-**Open in `<desktop>`**, for an app whose `nativeClients.desktop` names its
-desktop app, asks `/api/desktop-link` for a fresh link inside the address
-that opens it, `t3code://pair?pairingUrl=<the link, URL-encoded>` for T3
-Code, and goes there: the browser hands it to the desktop app, which pairs
-with the link and reaches the app as one of its own clients. Without
-JavaScript, the menu item leads to the open page.
+**Open in `<desktop>`** is for an app whose `nativeClients.desktop` names
+its desktop app. It asks `/api/desktop-link` for a fresh link inside the
+address that opens the desktop app, and goes there. For T3 Code, that
+address is `t3code://pair?pairingUrl=<the link, URL-encoded>`. The browser
+hands it to the desktop app, which pairs with the link and reaches the app
+as one of its own clients. Without JavaScript, the menu item leads to the
+open page.
 
 The `GET` of `/w/<ws>/open/<app>` is a page with one button. It opens
 nothing, so link previews don't spend links. An app without
-`bin/open-link` opens at its address; the agent's `ping` answer names the
-apps with the hook.
+`bin/open-link` opens at its address. The agent's `ping` answer names the
+apps that have the hook.
 
-Errors, on the open page:
+The open page shows these errors:
 
 | Situation | Message | Action |
 |---|---|---|
-| Stopped | "`<ws>` is stopped. Start it, then open `<app>`." | **Start `<ws>`** |
+| Stopped | "`<ws>` is stopped." | **Start `<ws>`** |
 | It comes with the next restart | "`<app>` comes with the next restart of `<ws>`." | **Restart `<ws>`…** |
 | The agent doesn't answer | "`<app>` isn't answering in `<ws>` yet." | **Try again**, **Console** |
 | The hook failed | "`<app>` couldn't make a sign-in link." Its stderr under Details. | **Try again**, **Console** |
-| Not a URL of the app | "`<app>` answered something that isn't a link to it." | **Try again** |
-| 90 s without an answer | "`<app>` took too long to answer." | **Try again** |
+| Not a URL of the app | "`<app>` didn't return a link." | **Try again** |
+| 90 s without an answer | "`<app>` didn't answer within 90 seconds." | **Try again** |
 
 ### The apps of a workspace (`/w/<ws>/apps`)
 
-A workspace made at run time changes its apps from its panel, **Edit…** or
-**Add an app…**, in a dialog, or on this page without JavaScript: a
-checkbox per app `front.selfService.apps` offers, then **Save** or **Save and
-restart**; a stopped workspace has only **Save**. Nothing on its disk
-changes. A workspace from the Nix configuration has its apps there.
+A workspace made at run time changes its apps in a dialog from its panel,
+**Edit…** or **Add app…**. Without JavaScript, it uses this page. The
+form has a checkbox per app that `front.selfService.apps` offers, then
+**Save** or **Save and restart**. A stopped workspace has only **Save**.
+Nothing on the workspace's disk changes. A workspace from the Nix
+configuration has its apps set there.
 
-`workbench-web` writes the request to
-`<stateDir>/self-service/requests/<ws>.apps.json` and starts
-`workbench-apps@<ws>.service`, which runs `workbench self-service apps <ws>`
-as root on the front: under the registry's lock, it checks the apps are
-offered, puts them in the record and says how it went in
-`results/<ws>.apps.json`. The node asks nothing of it: the next start
-brings them. One
-change of a workspace's apps at a time: another while one runs is refused,
-since it would join that run, and an outcome older than the request counts
-for nothing. **Save and restart** then restarts the workspace; **Save**
-leaves the change waiting for the next start, and the panel says so.
+On save:
 
-Every deploy makes the nodes' configs again from their template, keeping
+1. `workbench-web` writes the request to
+   `<stateDir>/self-service/requests/<ws>.apps.json` and starts
+   `workbench-apps@<ws>.service`.
+2. The unit runs `workbench self-service apps <ws>` as root on the front.
+   Under the registry's lock, it checks that the apps are offered, puts
+   them in the record, and writes how it went to `results/<ws>.apps.json`.
+3. The node asks nothing of it: the next start brings the apps.
+4. **Save and restart** then restarts the workspace. **Save** leaves the
+   change waiting for the next start, and the panel says so.
+
+A workspace's apps change one request at a time. Another request while
+one runs is refused, since it would join that run. An outcome older than
+the request counts for nothing.
+
+Every deploy makes the nodes' configs again from their template. It keeps
 what each workspace was given: the image its disk was made from, and its
 memory.
 
 ### The memory of a workspace (`/w/<ws>/memory`, admins)
 
-The most a workspace made at run time grows to, which its owner picked on
-**New workspace**: an admin changes it from the panel's **Edit…**, a
-dialog, or here, from the boot size to
-`front.selfService.maxMemoryGiB`, or to `auto` where that is `auto` too:
-as far as its node has memory, read at every start. A size beyond its
-node's memory is refused. Then **Save** or **Save and restart**; a
-stopped workspace has only **Save**. The VM boots with its boot memory
-and the node plugs more as it runs short, up to that most, which is the
-only cap: T3 Code leaves its agents' memory to the VM. A workspace from
-the Nix configuration has its memory there. Its owner sees the memory, not
-the page.
+A workspace made at run time has a maximum memory, which its owner picked
+on **New workspace**. An admin changes it from the panel's **Edit…**, in a
+dialog, or on this page. The range is:
 
-As with apps, `workbench-web` writes
-`<stateDir>/self-service/requests/<ws>.memory.json` and starts
-`workbench-memory@<ws>.service`, which runs `workbench self-service memory
-<ws>` as root on the front: under the registry's lock, it checks the
-limits, puts the most in the record, and says how it went in
-`results/<ws>.memory.json`; the node boots it with a boot size no larger. One change at a time, and **Save** leaves it
-for the next start. Later deploys keep it.
+- from the boot size to `front.selfService.maxMemoryGiB`;
+- or `auto`, where that setting is `auto` too: as far as its node has
+  memory, read at every start.
+
+A size beyond its node's memory is refused. The form ends in **Save** or
+**Save and restart**; a stopped workspace has only **Save**.
+
+The VM boots with its boot memory. The node plugs in more as it runs
+short, up to that maximum. That maximum is the only cap: T3 Code leaves
+its agents' memory to the VM.
+
+A workspace from the Nix configuration has its memory set there. Its owner
+sees the memory, not the page.
+
+The change goes the same way as apps:
+
+1. `workbench-web` writes `<stateDir>/self-service/requests/<ws>.memory.json`
+   and starts `workbench-memory@<ws>.service`.
+2. The unit runs `workbench self-service memory <ws>` as root on the
+   front. Under the registry's lock, it checks the limits, puts the
+   maximum in the record, and writes how it went to
+   `results/<ws>.memory.json`.
+3. The node boots the workspace with a boot size no larger than the
+   maximum.
+
+One change runs at a time, and **Save** leaves it for the next start.
+Later deploys keep it.
 
 ### Connect to an app (`/w/<ws>/connect/<app>`)
 
-For an app without an address, the owner sees, under **Workspaces**, the
-way back, and the app's name. Anyone else, an admin included, gets `403`:
-the workspace's SSH server takes only its owner's certificates.
+For an app without an address, the owner sees the way back, under
+**Workspaces**, and the app's name. Anyone else, an admin included, gets
+`403`: the workspace's SSH server takes only its owner's certificates.
 
-1. **Set this computer up**: `curl -fsSL https://<domain>/connect/install.sh
-   | sh -s -- <code>`, with a new code every time the page renders, and
-   **Copy**, which says "Copied" once the clipboard took it, and otherwise
-   selects the command. Once per computer, on Linux.
+1. **Set this computer up**:
+   `curl -fsSL https://<domain>/connect/install.sh | sh -s -- <code>`. The
+   page makes a new code every time it renders. **Copy** says "Copied"
+   once the clipboard took the command, and otherwise selects it. A
+   computer needs this once, on Linux.
 2. **Reach `<app>`**: the steps of the app's `connect`, with `@host@` as
-   `<ws>.<domain>` and commands between backticks: `herdr --remote
-   <ws>.<domain>` for Herdr; herdr-app's Add machine, or `hc machine add
-   <ws>.<domain>`, for Herdr app; `ssh <ws>.<domain>` for any other. A
-   first step that ends in its one command has it in a box with **Copy**;
-   the rest are text.
+   `<ws>.<domain>` and commands between backticks:
+
+   | App | Step |
+   |---|---|
+   | Herdr | `herdr --remote <ws>.<domain>` |
+   | Herdr app | herdr-app's Add machine, or `hc machine add <ws>.<domain>` |
+   | any other | `ssh <ws>.<domain>` |
+
+   A first step that ends in its one command shows it in a box with
+   **Copy**. The rest are text.
 3. **Your devices**, as on `/devices`, each with **Revoke**.
 
-Once the viewer has a computer set up, reaching the app comes first, and
-setting another up folds under **Another computer?**.
+Once the viewer has a computer set up, reaching the app comes first.
+Setting another one up folds under **Another computer?**.
 
-The page is `no-store`: its code is the viewer's. Its referrer policy is
-the UI's, `same-origin`: the UI moves within one document, and
-`no-referrer` would send its forms with `Origin: null`. An app with an
-address has none, a `404`, as has an app the workspace hasn't; neither
-makes a code. Nor does a request from a workspace's page that isn't a
-person following a link (`Sec-Fetch-Site` other than `same-origin` or
-`none`, and not a navigation to a document): it gets `403`, so a
-workspace can't spend the viewer's codes in the background.
+The page is `no-store`, since its code is the viewer's. Its referrer
+policy is the UI's, `same-origin`. The UI moves within one document, and
+`no-referrer` would send its forms with `Origin: null`.
+
+These requests make no code:
+
+| Request | Answer |
+|---|---|
+| an app with an address | `404` |
+| an app the workspace hasn't | `404` |
+| from a workspace's page, not a person following a link: `Sec-Fetch-Site` other than `same-origin` or `none`, and not a navigation to a document | `403` |
+
+The `403` keeps a workspace from spending the viewer's codes in the
+background.
 
 ### Start, stop and restart
 
 | Action | Confirmation | The dialog says |
 |---|---|---|
 | **Start** | none | — |
-| **Restart** | dialog | Stops everything running in the VM; open app tabs lose their connection for about a minute. Keeps everything on its disk. Brings the apps and packages it has now, as the host has them. |
-| **Stop** | dialog, red button | Stops the VM and its apps. Keeps everything on its disk. It stays stopped, also across host reboots, until someone starts it. |
+| **Restart** | dialog | Stops: everything running in the VM; open app tabs drop for about a minute. Keeps: everything on its disk. Brings: its apps and packages, as the host has them now. |
+| **Stop** | dialog, red button | Stops: the VM and its apps. Keeps: everything on its disk. Lasts: stopped until someone starts it, even after a host reboot. |
 | **Destroy** | its page, typing the name | Deletes the disk and everything on it, for good. Only for a workspace made at run time, by its owner or an admin, as `workbench destroy` on the front; a declared one is `workbench destroy` on its node. |
 
 Without JavaScript, **Restart…** and **Stop…** are links to
-`/w/<ws>/restart` and `/w/<ws>/stop`, pages with the same text and button.
+`/w/<ws>/restart` and `/w/<ws>/stop`. Those pages have the same text and
+button.
 
-After a confirm, the page comes back with the row in its new state; the
+After a confirm, the page comes back with the row in its new state. The
 live updates carry it to the end. An action on a workspace that is already
 changing state is refused with "`<ws>` is already restarting".
 
-**Stopped stays stopped.** Stop asks the node, which writes
-`<stateDir>/.stopped/<ws>` before it stops the unit; the unit has
+A stopped workspace stays stopped. Stop asks the node, which writes
+`<stateDir>/.stopped/<ws>` before it stops the unit. The unit has
 `ConditionPathExists=!<stateDir>/.stopped/%i`, so a reboot of the node
 skips it. Start removes the file first. `workbench start` and
 `workbench stop` on the node do the same from the shell.
 
 ### Console (`/w/<ws>/console`)
 
-The VM's serial console in the browser, for the owner and admins: what the
-guest prints while it boots, the `ttyS0` login, and the boot menu of a
-workspace whose new generation doesn't boot.
+The console page is the VM's serial console in the browser, for the owner
+and admins. It shows what the guest prints while it boots, the `ttyS0`
+login, and the boot menu of a workspace whose new generation doesn't
+boot.
 
 - A terminal fills the page, under a bar with the workspace, its state,
   **Restart…** and the number of people watching ("2 connected").
-- It is **shared**: `workbench-node` keeps one connection to the serial
-  socket per running VM, keeps the last 256 KiB of output, and fans it out
-  to every viewer. The front relays each browser's WebSocket to it,
-  `GET /workspaces/<ws>/console?viewer=<name>`. Everyone types into the same
-  console.
+- The console is shared. `workbench-node` keeps one connection to the
+  serial socket per running VM and keeps the last 256 KiB of output. It
+  fans the output out to every viewer. The front relays each browser's
+  WebSocket to it, `GET /workspaces/<ws>/console?viewer=<name>`. Everyone
+  types into the same console.
 - New viewers first get the kept output, so opening the console of a VM
-  that just failed shows why. A workspace deleted and made again with its
-  name starts with none of it, and the viewers of the one before are let
+  that just failed shows why. A workspace deleted and made again with the
+  same name starts with none of it. The viewers of the one before are let
   go.
 - **Restart with console** restarts the VM with the console open, for the
-  boot menu: systemd-boot waits `boot.loader.timeout` seconds, 1 by default.
-- When the VM stops, the terminal says so and reconnects when it starts.
+  boot menu. systemd-boot waits `boot.loader.timeout` seconds, 1 by
+  default.
+- When the VM stops, the terminal says so. It reconnects when the VM
+  starts.
 - `workbench console` on the node attaches to the same shared console,
-  `/run/workbench-node/console.sock`, when `workbench-node` runs, and to
-  the serial socket otherwise: the same output, viewers and input.
-- A node that doesn't answer is a `502`; a workspace that moves has no
+  `/run/workbench-node/console.sock`, when `workbench-node` runs.
+  Otherwise it attaches to the serial socket. Both give the same output,
+  viewers and input.
+- A node that doesn't answer is a `502`. A workspace that is moving has no
   console until it's there.
 
 ### New workspace (`/new`)
 
-For members of the self-service groups and admins: **New workspace** in the
-bar and the empty state. A page with one form:
+Members of the self-service groups and admins see **New workspace** in the
+bar and the empty state. It leads to a page with one form:
 
 | Field | Rule |
 |---|---|
-| Name | `<slug>` or `<slug>-<suffix>`, where the slug is the uid with `.` and `_` turned into `-`: `samuel.silva` makes `samuel-silva` or `samuel-silva-data`. It is still a workspace name, a DNS label of at most 28 characters, so a uid with a dot never becomes a host name. |
+| Name | `<slug>` or `<slug>-<suffix>`. The slug is the uid with `.` and `_` turned into `-`: `samuel.silva` makes `samuel-silva` or `samuel-silva-data`. It is still a workspace name, a DNS label of at most 28 characters, so a uid with a dot never becomes a host name. |
 | SSH keys | pasted, one per line, `<type> <key> [comment]`; the directory has no SSH keys to take |
-| Memory | the most the VM grows to, from the boot size up to `front.selfService.maxMemoryGiB`; where that is `auto`, the largest node's, and `auto` too, which the form starts with |
+| Memory | the most the VM grows to, from the boot size up to `front.selfService.maxMemoryGiB`. Where that is `auto`: up to the largest node's, and `auto` too, which the form starts with. |
 | Disk | from 16 GiB up to `front.selfService.maxDiskGiB` |
-| Apps | checkboxes of `front.selfService.apps`, those whose `default` is true checked; none is fine, and they can change later |
-| Node | admins: every node, with its free memory, its workspaces' total maximum memory and its free disk, a closed one too; a closed, unreachable or other-build node is listed, says which, and can't be picked. It starts on the one placement takes for the form as it starts, the open node with the most memory free. Anyone else's workspace goes where placement puts it |
+| Apps | checkboxes of `front.selfService.apps`, with those whose `default` is true checked. None is fine, and they can change later. |
+| Node | Admins only. Every node, with its free memory, its workspaces' total maximum memory and its free disk, a closed one too. A closed, unreachable or other-build node is listed, says which, and can't be picked. The field starts on the node placement takes when the form loads: the open node with the most memory free. Anyone else's workspace goes where placement puts it. |
 
-The page says how many of their quota the person has left. **Create**
-refuses, saying why, a name taken by any workspace, a disk or a config, a
-name outside the rule, a quota already used, limits beyond the front's,
-and a node that is closed ("Node b is closed: it takes no new
-workspaces."), doesn't answer or is of another build. The admin's pick is
-the request's `node`; a pick from anyone else is ignored.
+The page says how many workspaces of their quota the person has left.
+**Create** refuses, saying why:
 
-**The quota** is how many workspaces made at run time a person may own:
-`front.selfService.quota`, 1 unless set, for everyone, and per person what an
-admin sets on the host page, in `<stateDir>/self-service/quotas/quotas.json`,
-without a rebuild. Workspaces from the Nix configuration don't count.
+- a name taken by any workspace, a disk or a config;
+- a name outside the rule;
+- a quota already used;
+- limits beyond the front's;
+- a node that is closed ("Node b is closed: it takes no new
+  workspaces."), doesn't answer or is of another build.
 
-**How it is made.** `workbench-web` has no privilege, so it writes the
-request to `<stateDir>/self-service/requests/<ws>.json` and starts
-`workbench-create@<ws>.service`, which polkit lets it start and nothing
-else. That unit runs `workbench self-service create <ws>` as root on the
-front, which, under the registry's lock:
+The admin's pick is the request's `node`. A pick from anyone else is
+ignored.
 
-1. checks the request again: the name rule, the quota, the limits and that
-   the name is free;
-2. runs `front.selfService.environmentCommand <owner>` and keeps what it
+The quota is how many workspaces made at run time a person may own.
+`front.selfService.quota` sets it for everyone, 1 unless set. An admin
+sets a per-person quota on the host page, in
+`<stateDir>/self-service/quotas/quotas.json`, without a rebuild.
+Workspaces from the Nix configuration don't count.
+
+#### How a workspace is made
+
+`workbench-web` has no privilege. It writes the request to
+`<stateDir>/self-service/requests/<ws>.json` and starts
+`workbench-create@<ws>.service`. polkit lets it start that unit and
+nothing else. The unit runs `workbench self-service create <ws>` as root
+on the front. Under the registry's lock, it:
+
+1. Checks the request again: the name rule, the quota, the limits, and
+   that the name is free.
+2. Runs `front.selfService.environmentCommand <owner>` and keeps what it
    prints as the workspace's secret environment, in its secrets directory
-   on the front. If it fails or prints nothing, the request is refused
-   with "Your workspace has no credential for its app yet. Ask an admin."
-   **No workspace is made without one**;
-3. picks the node, the admin's or the one placement takes, and the first
-   free address in the upper half of that node's subnet, `.128` to `.254`:
-   the Nix configuration declares its workspaces below `.128`;
-4. takes the name and the address with a `pending` record in the
-   registry;
-5. asks the node, `PUT /workspaces/<ws>`, to make it: the VM's user,
-   `wb-<ws>`, as a userdb record in `/run/userdb`, since with
-   `users.mutableUsers = false` NixOS deletes users added any other way;
-   its tap, as systemd-networkd files in `/run/systemd/network`; the
-   config in `<stateDir>/configs/<ws>.json` and the disk;
-6. makes the record whole, and starts it on the node.
+   on the front. If the command fails or prints nothing, the request is
+   refused with "Your workspace has no credential for its app yet. Ask an
+   admin." No workspace is made without one.
+3. Picks the node: the admin's, or the one placement takes. Then it picks
+   the first free address in the upper half of that node's subnet, `.128`
+   to `.254`. The Nix configuration declares its workspaces below `.128`.
+4. Takes the name and the address with a `pending` record in the
+   registry.
+5. Asks the node to make the workspace, with `PUT /workspaces/<ws>`. The
+   node makes:
+   - the VM's user, `wb-<ws>`, as a userdb record in `/run/userdb`. With
+     `users.mutableUsers = false`, NixOS deletes users added any other way.
+   - its tap, as systemd-networkd files in `/run/systemd/network`;
+   - the config in `<stateDir>/configs/<ws>.json`;
+   - the disk.
+6. Makes the record whole and starts the workspace on the node.
 
-`workbench-node-setup.service`, on each node at boot and whenever a deploy
-changes its template, makes each config again from the template: the
-node's paths, the packages and the apps' bundles change, the workspace's
-own settings, its address, its VM user, its apps and the image its disk
-came from don't. An app no longer offered goes, and a config from before
-apps gets every app offered, which was its one. A running VM keeps what it
-booted with, and the panel shows what its restart brings. Then it puts the
-userdb records and network files back from the configs, since `/run` is
-empty at boot, and starts the workspaces not stopped. At every start the
-node renders the config again from the front's record, which has the
-apps and the memory people changed.
+`workbench-node-setup.service` runs on each node at boot and whenever a
+deploy changes its template. It makes each config again from the
+template:
 
-The answer to the form is the list with the new workspace selected,
-booting; or the form again with why it was refused, from
-`<stateDir>/self-service/results/<ws>.json`. `self-service/` is root's:
-the UI writes only in `requests/` and `quotas/`, and root reads them
-without following links, so the UI can't point root elsewhere. A create
-that dies half way leaves its `pending` record, which the next create,
-destroy or `workbench-front-setup` cleans up, with what the node made of
-it; one whose node doesn't answer stays, its name and address taken, until
-it does. A name whose secrets directory or host key is still on the front
-is taken.
+- The node's paths, the packages and the apps' bundles change.
+- The workspace's own settings don't: its address, its VM user, its apps
+  and the image its disk came from.
+- An app no longer offered goes. A config from before apps gets every app
+  offered, which was its one.
 
-A node reads `/etc/workbench` and then `<stateDir>/configs`. A name in
-both, which the Nix configuration can declare after someone made it, loads
-from neither, so neither workspace starts on the other's disk until one of
-them goes. Workspaces from the Nix configuration show in the UI as they
-are, without **Destroy**.
+A running VM keeps what it booted with, and the panel shows what its
+restart brings. The service then puts the userdb records and network
+files back from the configs, since `/run` is empty at boot. It starts the
+workspaces that aren't stopped. At every start, the node renders the
+config again from the front's record, which has the apps and the memory
+people changed.
+
+The answer to the form is the list, with the new workspace selected and
+booting. A refused request gets the form again, with the reason from
+`<stateDir>/self-service/results/<ws>.json`.
+
+`self-service/` is root's. The UI writes only in `requests/` and
+`quotas/`. Root reads them without following links, so the UI can't point
+root elsewhere.
+
+A create that dies halfway leaves its `pending` record. The next create,
+destroy or `workbench-front-setup` cleans it up, with what the node made
+of it. A pending record whose node doesn't answer stays, its name and
+address taken, until the node answers. A name whose secrets directory or
+host key is still on the front is taken.
+
+A node reads `/etc/workbench` and then `<stateDir>/configs`. The Nix
+configuration can declare a name after someone made it at run time. A name
+in both loads from neither, so neither workspace starts on the other's
+disk until one of them goes. Workspaces from the Nix configuration show in
+the UI as they are, without **Destroy**.
 
 ### Leaving
 
-A person removed from the self-service groups, or from the directory, never
-signs in again to say so. A timer, `workbench-self-service-reconcile`, asks
-for each owner of a workspace made at run time, on the front, with
-`front.selfService.ownerCommand <owner>`: exit 0 means they stay, exit 1
-that they left; anything else, such as the directory being down, decides
-nothing. For those who left it marks their workspaces
-`<stateDir>/.left/<ws>` on the front and stops them through their node,
-which keeps them stopped across its reboots, at every pass while they run,
-whoever started them; the list shows "owner left · disk kept". Disks stay
-until an admin destroys them. An owner who comes back gets the mark
-removed, and the workspaces the timer had stopped start again; those
-they had stopped themselves stay stopped.
+A person removed from the self-service groups, or from the directory,
+never signs in again to say so. A timer on the front,
+`workbench-self-service-reconcile`, asks instead. For each owner of a
+workspace made at run time, it runs `front.selfService.ownerCommand <owner>`:
+
+| Exit | Means |
+|---|---|
+| 0 | they stay |
+| 1 | they left |
+| anything else, such as the directory being down | nothing is decided |
+
+For an owner who left, the timer marks each of their workspaces
+`<stateDir>/.left/<ws>` on the front. It stops them through their node,
+which keeps them stopped across its reboots. It does so at every pass
+while they run, whoever started them. The list shows "owner left · disk
+kept". Disks stay until an admin destroys them.
+
+An owner who comes back gets the mark removed. The workspaces the timer
+had stopped start again. Those the owner had stopped themselves stay
+stopped.
 
 ### Host (`/host`, admins)
 
-A section per node, then the quotas. Each section has:
+The host page has a section per node, then the quotas. Each node's
+section has:
 
-- the node's name and state: **up**, **closed**, **unreachable** or **other
-  build**, with why for an admin; **Close `<node>`** on an open one,
-  **Reopen `<node>`** on a closed one, whether it answers or not: a node
-  closed for maintenance and down says both, and reopens. The front keeps
-  a closed node in `<stateDir>/closed/<node>`: it runs what it has, and
-  takes neither new workspaces nor moves;
-- its memory, from what it says of itself, `/proc/meminfo` and its
-  `/run/vmkit/memory/<pool>.json`: one bar of its total, what each pool
-  holds (`committedBytes`), what it is waiting for (`pendingBytes`), the
-  reserve, and what's free; a row per pool with those numbers and "denied
-  4 min ago" when `deniedAt` is recent, and "no data from `<pool>` since
-  10:12" when its `updatedAt` is over 30 s old;
-- its disk: "Disk: 412 GiB free of 900 GiB. Its workspaces may grow to 48
-  GiB together.";
-- every workspace the registry has on it, running or not, and the disks it
-  has that the registry doesn't, with its owner, memory now, boot and most,
-  its disk, and **Move…** on each workspace made at run time; a declared
-  one says "declared in Nix", since Nix places it.
+- The node's name and state: **up**, **closed**, **unreachable** or
+  **other build**, with the reason for an admin. An open node has
+  **Close `<node>`**. A closed one has **Reopen `<node>`**, whether it
+  answers or not: a node closed for maintenance and down says both, and
+  reopens. The front keeps a closed node in `<stateDir>/closed/<node>`. A
+  closed node runs what it has, and takes neither new workspaces nor
+  moves.
+- Its memory, from what the node says of itself: `/proc/meminfo` and its
+  `/run/vmkit/memory/<pool>.json`. One bar of its total shows what each
+  pool holds (`committedBytes`), what it is waiting for (`pendingBytes`),
+  the reserve, and what's free. A row per pool shows those numbers. The
+  row adds "denied 4 min ago" when `deniedAt` is recent, and "no data
+  from `<pool>` since 10:12" when its `updatedAt` is over 30 s old.
+- Its disk: "Disk free · 412 of 900 GiB · Workspaces' max memory · 48 GiB"
+- Every workspace the registry has on it, running or not, and the disks
+  it has that the registry doesn't. Each shows its owner, its memory (now,
+  boot and most) and its disk. Each workspace made at run time has
+  **Move…**. A declared one says "declared in Nix", since Nix places it.
 
-**Quotas:** each person who owns a workspace made at run time or has a
-quota of their own, how many they own, and their quota, which the admin
-changes in place. A uid field adds someone.
+The quotas list each person who owns a workspace made at run time or has
+a quota of their own. Each row shows how many they own and their quota,
+which the admin changes in place. A uid field adds someone.
 
 ### Move a workspace (`/w/<ws>/move`, admins)
 
-**Move…** opens a dialog, or this page without JavaScript: "On a now. It
-is down while its disk is copied through the front, about 6 minutes for 40
-GiB, and starts on the new node if it ran. Its address changes; its disk
-and apps don't.", then a choice of the open nodes of the same build other
-than its own, each with its memory and disk free, and **Move `<ws>`**.
-With none, "No other node takes it now." and the button disabled. A
-declared workspace's page says to change its `node` in Nix and deploy.
+**Move…** opens a dialog, or this page without JavaScript. It says: "Now on
+`<node>`. Down while its disk is copied, about 6 min per 40 GiB. Its IP
+changes." The disk is copied through the front, and the workspace starts
+on the new node if it ran; its disk and apps stay the same. Below that is
+a choice of the open nodes of the same build other than its own, each
+with its memory and disk free, and **Move `<ws>`**. With no such node, it
+says "No node can take it now." and the button is disabled. A declared workspace's page says to
+change its `node` in Nix and deploy.
 
-`workbench-web` writes `<stateDir>/self-service/requests/<ws>.move.json`,
-`{"node": "<node>"}`, through `Fleet::ask_move`, and starts
-`workbench-move@<ws>.service`, which runs the move as root in the phases
-[multi-node.md](multi-node.md) has, and says how it went in
-`results/<ws>.move.json`. Its outcome is shown as a create's: the host page
-once it is there, or this page again with why not, such as "Node b is
-closed: it takes no moves." or a move that went back. The UI refuses
-before asking a declared workspace, its own node, a node that takes no
-moves, and a workspace already moving or whose node doesn't answer. One
-move of a workspace at a time; one the unit hasn't finished within the
-UI's wait, 11 minutes, says so, and the list shows it Moving until it's
-there.
+On submit:
+
+1. `workbench-web` writes `<stateDir>/self-service/requests/<ws>.move.json`,
+   `{"node": "<node>"}`, through `Fleet::ask_move`, and starts
+   `workbench-move@<ws>.service`.
+2. The unit runs the move as root, in the phases
+   [multi-node.md](multi-node.md) describes. It writes how it went to
+   `results/<ws>.move.json`.
+3. The outcome shows as a create's does: the host page once the workspace
+   is there, or this page again with the reason. Reasons include "Node b
+   is closed: it takes no moves." and a move that went back.
+
+The UI refuses before asking:
+
+- a declared workspace;
+- a move to its own node;
+- a node that takes no moves;
+- a workspace already moving, or whose node doesn't answer.
+
+A workspace has one move at a time. The UI waits 11 minutes. A move the
+unit hasn't finished by then says so, and the list shows the workspace
+Moving until it's there.
 
 ### Errors
 
-- **403** at `<domain>/w/<ws>/…` for a workspace that isn't yours, and the
-  same page for one that doesn't exist, so names don't leak.
-- **403** at `<ws>--<app>.<domain>` from the authorization check: "This
-  workspace isn't yours. You're signed in as bob." with **Sign out** and a
-  link to the UI; **404** "`<ws>` has no app `<app>`" for one of the
-  viewer's, with a link to its panel, and "`<ws>` has no address for
-  `<app>`" for an app reached from a terminal.
-- **502** when the registry can't be read: "Couldn't read the workspaces"
-  with the error under Details. A node that doesn't answer is no error:
-  its workspaces are Unreachable.
+| Status | Where | Shows |
+|---|---|---|
+| 403 | `<domain>/w/<ws>/…`, for a workspace that isn't yours | the same page as for one that doesn't exist, so names don't leak |
+| 403 | `<ws>--<app>.<domain>`, from the authorization check | "This workspace isn't yours", then "Signed in as bob", with **Sign out** and a link to the UI |
+| 404 | `<ws>--<app>.<domain>`, for a workspace of the viewer's | "`<ws>` has no app `<app>`", with a link to its panel; "`<ws>` has no address for `<app>`" for an app reached from a terminal |
+| 502 | anywhere the registry can't be read | "Couldn't read the workspaces", with the error under Details |
+
+A node that doesn't answer is not an error: its workspaces are
+Unreachable.
 
 ## The service
 
 `workbench-web.service` runs `workbench-web` on the front as its own user,
-`workbench-web`, with `WORKBENCH_FRONT`, the front's settings file
-(`/etc/workbench-front.json`), or `--front <file>`. It runs on
-`workbench::fleet::front::Fleet`: the registry and the nodes. It needs no
-privilege:
+`workbench-web`. It reads the front's settings file
+(`/etc/workbench-front.json`) from `WORKBENCH_FRONT` or `--front <file>`.
+It runs on `workbench::fleet::front::Fleet`: the registry and the nodes.
+It needs no privilege:
 
-- It reads `<stateDir>/registry/` and the declared records, and asks every
-  node's API, `<address>:7910` through WireGuard or, for the node on the
+- It reads `<stateDir>/registry/` and the declared records. It asks every
+  node's API: `<address>:7910` through WireGuard, or, for the node on the
   same machine, `/run/workbench-node/api.sock`, as the node's
   `socketGroup`, `workbench`.
 - What people may make is the front settings' `selfService`: its limits,
-  apps and paths; `auto` is the largest node's memory.
+  apps and paths. `auto` is the largest node's memory.
 - A polkit rule lets it start `workbench-create@`, `workbench-destroy@`,
-  `workbench-apps@`, `workbench-memory@` and `workbench-move@`, and nothing
-  else: the nodes start, stop and restart workspaces.
+  `workbench-apps@`, `workbench-memory@` and `workbench-move@`, and
+  nothing else. The nodes start, stop and restart workspaces.
 - It writes `<stateDir>/closed/`, where Close and Reopen go, and the
   requests and the quotas in `<stateDir>/self-service/`.
 - It reaches guests' apps and SSH servers at the registry's addresses,
-  through WireGuard, or the taps of its own node.
+  through WireGuard or the taps of its own node.
 - It listens on `/run/workbench-web/ui.sock`,
   `/run/workbench-web/authz.sock` and `/run/workbench-web/connect.sock`,
   `0660` with nginx's group.
-- It reads the user CA's private key, which it signs people's keys with,
-  and keeps the paired devices in its state directory,
+- It reads the user CA's private key, which it signs people's keys with.
+  It keeps the paired devices in its state directory,
   `/var/lib/workbench-web`.
 
 Every `POST` must have `Origin: https://<domain>`. The workspaces are
-sibling subdomains, so they are the same site and `SameSite` cookies don't
-stop them; the `Origin` check does.
+sibling subdomains, so they are the same site, and `SameSite` cookies
+don't stop them. The `Origin` check does.
 
 ### What each action calls
 
@@ -816,15 +1011,23 @@ stop them; the `Origin` check does.
 ### Live updates
 
 `GET /events` is a server-sent event stream. While anyone listens, the
-server collects the state every 2 s and sends what the listener may see,
-as JSON, whenever something changed. A collection runs apart from what
-asks for it: while one runs, every page and stream gets the last state,
-so a node slow to answer slows none of them. Only the first collection,
-the answer to an action, and a page asked for when the last state is over
-5 s old, which no one looked at since, wait for a new one, all but the
-first for at most 3 s. The hydrated page renders the list and side panels from it and keeps
-the selection. Without JavaScript the page is
-just a page, current when loaded.
+server collects the state every 2 s. Whenever something changed, it sends
+each listener what they may see, as JSON.
+
+A collection runs apart from whatever asks for it. While one runs, every
+page and stream gets the last state, so a node slow to answer slows none
+of them. Only these wait for a new collection:
+
+- the first collection;
+- the answer to an action;
+- a page asked for when the last state is over 5 s old and no one looked
+  at it since.
+
+All but the first wait at most 3 s.
+
+The hydrated page renders the list and side panels from the stream and
+keeps the selection. Without JavaScript, the page is a plain page, current
+when loaded.
 
 ## Endpoints
 
@@ -865,8 +1068,8 @@ just a page, current when loaded.
 | `POST` | `/connect/cert` | without SSO, with the credential: `{"publicKey"}` for `{"certificate", "validBefore"}` |
 | `GET` | `/connect/ssh/<ws>` | without SSO, with the credential: the WebSocket to `<ip>:22` |
 
-A workspace as `/api/workspaces` gives it to its owner; an admin gets its
-`node` too, and its `state` is also `moving` or `unreachable`:
+`/api/workspaces` gives an owner a workspace like this. An admin also gets
+its `node`, and its `state` can also be `moving` or `unreachable`:
 
 ```json
 {
@@ -918,115 +1121,145 @@ services.workbench.front = {
 };
 ```
 
-With `services.workbench.fleet`, which the front and every node import
-alike, and on a host on its own `services.workbench.node` too: see the
-README and [multi-node.md](multi-node.md). It sets up
-`workbench-web.service` with `WORKBENCH_FRONT`, oauth2-proxy, the nginx
-virtual host for `<domain>`, with `/connect/` apart from single sign-on,
-and the one, with `auth_request`, for every app, the SSH CAs, the group of
-the local node's API and the polkit rule. A front always has the web UI.
+The front and every node import `services.workbench.fleet` alike. A host
+on its own also imports `services.workbench.node`. See the README and
+[multi-node.md](multi-node.md). The front module sets up:
 
-The Keycloak client is a confidential OIDC client with the one redirect
-URI `https://<domain>/oauth2/callback`, a mapper that puts the LDAP uid in
-`preferred_username`, and a group membership mapper, `full.path=false`, in
-the ID token and userinfo. A sign-in that starts at a workspace's address
-comes back through that callback, then to the workspace.
+- `workbench-web.service`, with `WORKBENCH_FRONT`;
+- oauth2-proxy;
+- the nginx virtual host for `<domain>`, with `/connect/` outside single
+  sign-on;
+- the nginx virtual host for every app, with `auth_request`;
+- the SSH CAs;
+- the group of the local node's API;
+- the polkit rule.
 
-Both commands run as root on the front, with the owner as their one
-argument. What a credential is and where people are listed is the front's
-business; the module knows neither.
+A front always has the web UI.
+
+The Keycloak client is a confidential OIDC client with:
+
+- one redirect URI, `https://<domain>/oauth2/callback`;
+- a mapper that puts the LDAP uid in `preferred_username`;
+- a group membership mapper, `full.path=false`, in the ID token and
+  userinfo.
+
+A sign-in that starts at a workspace's address comes back through that
+callback, then to the workspace.
+
+`environmentCommand` and `ownerCommand` run as root on the front, with the
+owner as their one argument. The front decides what a credential is and
+where people are listed; the module knows neither.
 
 ## Tests
 
-- Rust: the authorization rule, the `authz` answer and its cookie filter,
-  the state derivation, what waits for a restart and each app's stage, the
-  open link check, the console fan-out, and the pages and server functions
-  against a fake front.
-- Rust, too: apps without an address and oneshot ones, the host key and
-  its certificate, codes that work once and not for long, credentials that
-  expire, are revoked and are kept as hashes, certificates for the person
-  by name, and the tunnel, end to end, refusing another person's, a
-  revoked or no credential and a VM that doesn't run.
+- Rust:
+  - the authorization rule, the `authz` answer and its cookie filter;
+  - the state derivation, what waits for a restart, and each app's stage;
+  - the open link check;
+  - the console fan-out;
+  - the pages and server functions, against a fake front;
+  - apps without an address, and oneshot ones;
+  - the host key and its certificate;
+  - codes that work once and not for long;
+  - credentials that expire, are revoked and are kept as hashes;
+  - certificates for the person by name;
+  - the tunnel, end to end, refusing another person's credential, a
+    revoked one or none, and a VM that doesn't run;
+  - the name rule, the SSH key check, the quota, the request's validation
+    and the address picked.
 - `workbench-connect`: what it tells ssh, the include it puts first, and
   when it renews its certificate.
-- Rust, too: the name rule, the SSH key check, the quota, the request's
-  validation and the address picked.
-- Rust, against fake nodes: the list merging every node, with
-  Moving and Unreachable and what an unreachable node last said; nodes for
-  admins only; the access check and the tunnel from the registry while a
-  node's API is down; New workspace's nodes and the admin's pick; Close and
-  Reopen; Move, its refusals and its outcome; the console relayed.
-- NixOS: `checks.workspaces`, a host on its own, has OpenLDAP with the
+- Rust, against fake nodes:
+  - the list merging every node, with Moving and Unreachable and what an
+    unreachable node last said;
+  - nodes for admins only;
+  - the access check and the tunnel from the registry while a node's API
+    is down;
+  - New workspace's nodes and the admin's pick;
+  - Close and Reopen;
+  - Move, its refusals and its outcome;
+  - the console relayed.
+- NixOS, `checks.workspaces`, a host on its own. It has OpenLDAP with the
   users and groups, Dex reading it with its LDAP connector, oauth2-proxy
-  and the UI, so groups come from the directory as in production. It signs
-  in as alice and as
-  bob, checks each reaches only their own workspace and gets 403 on the
-  other's, that the app never sees the SSO cookie, that stop survives a
-  reboot of the unit's condition, and that opening an app redirects to a
-  link on its origin. For self-service: alice, in the group, creates a
-  workspace and reaches its app; she takes the app away, which waits for a
-  restart and goes with it, and adds it back; a config from before apps
-  gets its app back; bob, outside the group, can't create; the quota
-  refuses alice's second; a failing credential command refuses the
-  request; and taking alice out of the group cuts her off at the next
-  refresh, and the timer stops her VM.
-- NixOS, from a terminal: alice and bob, as users of the client, set
-  their computers up with a code from the Connect page, by
-  `install.sh`; `ssh <ws>.<domain>` reaches each one's workspace through
-  the tunnel, by certificates both ways, and bob's credential doesn't reach
-  alice's, nor once he revoked it. In both guests herdr's server and
-  herdr-core's core run; `herdr machine add` and `herdr --machine` reach the
-  server without a terminal, `hc ls` over SSH sees the core the unit
-  started, and a pane or terminal of each has the workspace's environment
-  and secrets.
+  and the UI, so groups come from the directory as in production. It
+  signs in as alice and as bob, and checks:
+  - each reaches only their own workspace and gets 403 on the other's;
+  - the app never sees the SSO cookie;
+  - stop survives a reboot of the unit's condition;
+  - opening an app redirects to a link on its origin.
+
+  For self-service, it checks:
+  - alice, in the group, creates a workspace and reaches its app;
+  - she takes the app away, which waits for a restart and goes with it,
+    and adds it back;
+  - a config from before apps gets its app back;
+  - bob, outside the group, can't create;
+  - the quota refuses alice's second;
+  - a failing credential command refuses the request;
+  - taking alice out of the group cuts her off at the next refresh, and
+    the timer stops her VM.
+- NixOS, from a terminal:
+  - alice and bob, as users of the client, set their computers up with a
+    code from the Connect page, by `install.sh`;
+  - `ssh <ws>.<domain>` reaches each one's workspace through the tunnel,
+    by certificates both ways;
+  - bob's credential doesn't reach alice's workspace, nor does it once he
+    revoked it;
+  - in both guests, herdr's server and herdr-core's core run;
+  - `herdr machine add` and `herdr --machine` reach the server without a
+    terminal;
+  - `hc ls` over SSH sees the core the unit started;
+  - a pane or terminal of each has the workspace's environment and
+    secrets.
 - NixOS, across machines: `checks.multi-node` gives its front the same
-  OpenLDAP, Dex and oauth2-proxy, and a client. Signed in, bob reaches an
-  app of his workspace on `b` through the front's nginx, and its SSH
-  server through workbench-connect's tunnel; an admin's pick in New
-  workspace lands on `b`; with `b`'s `workbench-node` stopped its
-  workspaces are Unreachable in `/api/workspaces`, and their apps still
-  answer; with `b` closed on the host page, a new workspace goes to `a`;
-  and Move from the UI takes one from `b` to `a`, with its data.
+  OpenLDAP, Dex and oauth2-proxy, and a client. It checks:
+  - signed in, bob reaches an app of his workspace on `b` through the
+    front's nginx, and its SSH server through workbench-connect's tunnel;
+  - an admin's pick in New workspace lands on `b`;
+  - with `b`'s `workbench-node` stopped, its workspaces are Unreachable in
+    `/api/workspaces`, and their apps still answer;
+  - with `b` closed on the host page, a new workspace goes to `a`;
+  - Move from the UI takes one from `b` to `a`, with its data.
 
 ## Later
 
-- **Credentials issued on demand**, through the credential provider's
-  own API, instead of a command that reads them.
-- **A page per workspace** with tabs: Console, then secrets, SSH keys, port
+- Credentials issued on demand, through the credential provider's own
+  API, instead of a command that reads them.
+- A page per workspace, with tabs: Console, then secrets, SSH keys, port
   previews and the NixOS config. The name in the panel links to it.
-- **A terminal in the UI**, like the console's, for an app without an
+- A terminal in the UI, like the console's, for an app without an
   address, besides the person's own.
-- **workbench-connect for macOS and Windows.**
+- workbench-connect for macOS and Windows.
 
 ## Open
 
-- Whether cloud-hypervisor's serial socket takes more than one client. The
-  shared console doesn't need it, but `workbench console` without
+- Whether cloud-hypervisor's serial socket takes more than one client.
+  The shared console doesn't need it, but `workbench console` without
   `workbench-node` does.
 - T3 Code's `serve` and `openLink` are the workbench module's, around
-  `t3 serve` and `t3 auth pairing create --json`: t3code-nix's NixOS
-  module is for a shared host, one server per person.
-- An app can't use paths under `/oauth2/`: oauth2-proxy has them.
-- An app's own clients get in with what the app checks itself: anyone on
-  the network reaches the app's sign-in, and a T3 Code session, 30 days
-  long, outlives its person's access to the workspace. The workbench
-  doesn't revoke T3 Code's sessions when someone leaves; T3 Code's
-  settings, and `t3 auth session revoke`, do. A workspace made at run time
-  is stopped all the same when its owner leaves.
+  `t3 serve` and `t3 auth pairing create --json`. t3code-nix's NixOS
+  module is for a shared host, with one server per person.
+- An app can't use paths under `/oauth2/`, because oauth2-proxy has them.
+- An app's own clients get in with what the app checks itself. Anyone on
+  the network reaches the app's sign-in. A T3 Code session lasts 30 days
+  and outlives its person's access to the workspace. The workbench doesn't
+  revoke T3 Code's sessions when someone leaves; T3 Code's settings and
+  `t3 auth session revoke` do. A workspace made at run time is stopped all
+  the same when its owner leaves.
 - A device's credential stands in for single sign-on for up to 7 days
-  after the person last signed in to the UI: someone removed from the
-  directory, or from a group, keeps the way in from a terminal, with the
-  groups single sign-on last gave them, until then, unless their device is
-  revoked. Only its person revokes it. Their workspaces made at run time
-  are stopped by the reconciliation timer all the same.
+  after the person last signed in to the UI. Someone removed from the
+  directory, or from a group, keeps the way in from a terminal until then,
+  with the groups single sign-on last gave them, unless their device is
+  revoked. Only its person revokes it. The reconciliation timer still
+  stops their workspaces made at run time.
 - `ProxyCommand workbench-connect tunnel %h` hands the host name to a
-  shell, as any `ProxyCommand` with `%h`: OpenSSH 9.6 and later, and the
-  distributions' fixes for CVE-2023-51385, refuse a name with shell
-  characters first, but an older ssh doesn't.
+  shell, as any `ProxyCommand` with `%h` does. OpenSSH 9.6 and later, and
+  the distributions' fixes for CVE-2023-51385, refuse a name with shell
+  characters first. An older ssh doesn't.
 - A computer whose `herdr` or `hc` is of another generation than the
   workspace's offers to copy its own into the guest's `~/.local/bin`,
-  apart from the version the host decides: herdr asks in a terminal and
-  refuses without one, and `hc machine add --install` copies it without
+  apart from the version the host decides. herdr asks in a terminal and
+  refuses without one. `hc machine add --install` copies it without
   asking.
-- The name rule is a prefix: someone whose slug is `samuel` may take
-  `samuel-silva`, before `samuel.silva` does. Names are first come.
+- The name rule is a prefix. Someone whose slug is `samuel` may take
+  `samuel-silva` before `samuel.silva` does. Names are first come.
