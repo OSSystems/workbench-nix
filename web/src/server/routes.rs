@@ -212,12 +212,8 @@ async fn denied(
                     <main class="solo">
                         <div class="card">
                             <h1>"This workspace isn't yours"</h1>
-                            <p>
-                                <span class="mono">{what}</span>
-                                " belongs to someone else. You're signed in as "
-                                <b>{viewer.name.clone()}</b>
-                                "."
-                            </p>
+                            <p><span class="mono">{what}</span>" belongs to someone else."</p>
+                            <p>"Signed in as " <b>{viewer.name.clone()}</b></p>
                             <div class="acts">
                                 <a class="btn p" href=format!("{origin}/")>
                                     "Your workspaces"
@@ -257,7 +253,7 @@ fn moving_page(state: &AppState, name: &str) -> Response {
                     <main class="solo">
                         <div class="card">
                             <h1><span class="mono">{name.to_owned()}</span>" is moving to another node"</h1>
-                            <p>"It is down while its disk is copied, and its apps answer again once it's there."</p>
+                            <p>"Its apps answer again once the move is done."</p>
                             <div class="acts">
                                 <a class="btn p" href=format!("{origin}/?w={name}")>
                                     {format!("Open {name}'s panel")}
@@ -279,12 +275,9 @@ fn moving_page(state: &AppState, name: &str) -> Response {
 fn no_app(state: &AppState, name: &str, app: &str, terminal: bool) -> Response {
     let origin = state.opts.origin.clone();
     let (title, says) = if terminal {
-        (
-            "No address · workbench",
-            "It has no address to open in a browser: you reach it from your terminal. Its panel says how.",
-        )
+        ("No address · workbench", "Reach it from your terminal; its panel shows how.")
     } else {
-        ("No such app · workbench", "Its apps, and how to add one, are on its panel.")
+        ("No such app · workbench", "Its panel lists its apps.")
     };
     let head = if terminal { " has no address for " } else { " has no app " };
     let page = view! {

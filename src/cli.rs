@@ -302,13 +302,11 @@ pub async fn destroy(
         if r.is_moving() {
             return Err(crate::fleet::front::moving(name));
         }
-        let what = format!(
-            "This stops workspace {name} and deletes it: its disk and everything in it on node {}, its record, its secrets and its host key.",
-            r.node
-        );
+        let what =
+            format!("Stops {name} and deletes its disk on node {}, its record, its secrets and its host key.", r.node);
         confirm(&what, name, yes, input, out)?;
         fleet.take_away(name).await?;
-        writeln!(out, "Deleted {name} and everything of it, on node {} and here.", r.node)?;
+        writeln!(out, "Deleted {name} from node {} and the front.", r.node)?;
         return Ok(());
     }
     let declared = config::load(dirs, name).ok();
@@ -319,8 +317,7 @@ pub async fn destroy(
     );
     let state_dir = declared.as_ref().map_or_else(|| state_root.join(name), |c| PathBuf::from(&c.state_dir));
     ensure!(state_dir.exists(), "workspace {name} has no data in {}", state_dir.display());
-    let what =
-        format!("This stops workspace {name} and deletes {}, its disk and everything in it.", state_dir.display());
+    let what = format!("Stops {name} and deletes {} with its disk.", state_dir.display());
     confirm(&what, name, yes, input, out)?;
     let unit = unit_name(name);
     crate::self_service::run_tool("systemctl", &["stop", &unit]).await.with_context(|| format!("stopping {unit}"))?;
@@ -348,7 +345,7 @@ pub async fn destroy(
     if declared.is_some() {
         writeln!(
             out,
-            "{name} is still declared: its next start makes a fresh disk. Remove it from the configuration to keep it gone."
+            "{name} is still declared, so its next start makes a fresh disk. Remove it from the configuration to keep it gone."
         )?;
     }
     Ok(())

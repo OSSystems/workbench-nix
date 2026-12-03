@@ -348,7 +348,7 @@ async fn pages_of_other_peoples_workspaces_are_forbidden() {
     }
     let (code, _, body) = send(ui(&s), get("/w/alice/stop", "alice")).await;
     assert_eq!(code, StatusCode::OK);
-    assert!(body.contains("It stays stopped"), "{body}");
+    assert!(body.contains("Stopped until someone starts it"), "{body}");
     let (code, _, _) = send(ui(&s), get("/host", "carol")).await;
     assert_eq!(code, StatusCode::OK);
 }
@@ -655,7 +655,7 @@ async fn body_has_apps(s: &AppState) -> bool {
     // What a new workspace has is checked; an app it opts into isn't.
     body.contains(r#"name="apps[0]" value="t3code" checked"#)
         && body.contains(r#"name="apps[1]" value="herdr">"#)
-        && body.contains("Reached from your terminal")
+        && body.contains("Terminal · ")
 }
 
 /// A workspace made at run time changes its apps through the host's unit;
@@ -789,7 +789,7 @@ async fn auto_where_the_host_offers_it() {
     assert_eq!(asked.max_memory, Ceiling::Auto);
 
     let (_, _, panel) = send(ui(&s), get("/?w=alice-dev", "carol")).await;
-    assert!(panel.contains("of 64 GiB, its node's"), "{panel}");
+    assert!(panel.contains("of 64 GiB (auto)"), "{panel}");
     let (_, _, body) = send(ui(&s), get("/w/alice-dev/memory", "carol")).await;
     assert!(body.contains(r#"value="auto""#), "{body}");
     let (_, h, _) = send(ui(&s), post("/api/memory", "carol", ORIGIN, "ws=alice-dev&memory_gib=24")).await;
@@ -948,7 +948,7 @@ async fn connect_and_devices() {
 
     let (code, _, body) = send(ui(&s), get("/devices", "alice")).await;
     assert_eq!(code, StatusCode::OK);
-    assert!(body.contains("<b>laptop</b>") && body.contains("never used"), "{body}");
+    assert!(body.contains("<b>laptop</b>") && body.contains("Never used"), "{body}");
     let (_, _, body) = send(ui(&s), get("/devices", "bob")).await;
     assert!(body.contains("No computer is set up yet"), "bob has none: {body}");
     let revoke = format!("id={}&back=%2Fw%2Falice%2Fconnect%2Fherdr", device.id);

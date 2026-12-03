@@ -33,9 +33,9 @@ Usage:
   workbench-connect setup [--server https://<domain>] <code>
       Pair this computer with a code from a workspace's Connect page.
   workbench-connect login
-      Get a new SSH certificate when this one ends soon; ssh runs it.
+      Renew the SSH certificate if it expires soon (ssh runs this).
   workbench-connect tunnel <workspace>.<domain>
-      ssh's ProxyCommand: the way to a workspace's SSH server.
+      Connect to a workspace's SSH server (ssh's ProxyCommand).
 
 Then: ssh <workspace>.<domain>
 ";
@@ -142,9 +142,8 @@ impl Paths {
     }
 
     fn settings(&self) -> Result<Settings> {
-        let raw = fs::read(self.file("config.json")).map_err(|e| {
-            format!("this computer isn't set up ({e}); run the command from a workspace's Connect page")
-        })?;
+        let raw = fs::read(self.file("config.json"))
+            .map_err(|e| format!("this computer isn't set up ({e}); run the setup command from a Connect page"))?;
         serde_json::from_slice(&raw).map_err(|e| format!("{}: {e}", self.file("config.json").display()))
     }
 
@@ -182,7 +181,7 @@ fn private_dir(dir: &Path) -> Result<()> {
 fn roots() -> Result<Vec<rustls::pki_types::CertificateDer<'static>>> {
     let found = rustls_native_certs::load_native_certs();
     if found.certs.is_empty() {
-        return Err("no CA certificates on this computer to check the server with".into());
+        return Err("no CA certificates on this computer to verify the server".into());
     }
     Ok(found.certs)
 }
@@ -270,7 +269,7 @@ fn setup(args: &[String]) -> Result<()> {
     let p = Paths::from_env()?;
     let server = match server {
         Some(s) => s.trim_end_matches('/').to_owned(),
-        None => p.settings().map(|s| s.server).map_err(|_| "say which server: --server https://<domain>")?,
+        None => p.settings().map(|s| s.server).map_err(|_| "no server set: pass --server https://<domain>")?,
     };
     if !server.starts_with("https://") {
         return Err(format!("{server} isn't an https:// address"));
@@ -299,7 +298,7 @@ fn setup(args: &[String]) -> Result<()> {
     let ssh = p.ssh_config.parent().ok_or("no ~/.ssh")?;
     private_dir(ssh)?;
     include_first(&p.ssh_config, &include_line(&p))?;
-    println!("This computer reaches {}'s workspaces at <workspace>.{}:", settings.user, settings.domain);
+    println!("Set up for {}. Reach a workspace with:", settings.user);
     println!("  ssh <workspace>.{}", settings.domain);
     Ok(())
 }
