@@ -1,12 +1,13 @@
 # The fleet
 
-How workbench runs on several machines, what each part does, and what
-people and admins see of it. The decisions behind it, and every request
-and file, are in the specification, [multi-node.md](multi-node.md).
+This guide shows how workbench runs on several machines: what each part
+does, and what people and admins see of it. The specification,
+[multi-node.md](multi-node.md), has the decisions behind it and every
+request and file.
 
-The pictures are of `checks.multi-node`: a front, nodes `a` and `b`, and
-made-up people, `alice` and `bob`, who own workspaces, and `carol`, an
-admin. `nix run .#screenshots` takes them again into `docs/fleet`.
+The pictures come from `checks.multi-node`. It has a front, nodes `a` and
+`b`, and made-up people: `alice` and `bob` own workspaces, and `carol` is
+an admin. `nix run .#screenshots` takes them again into `docs/fleet`.
 
 - [A front and its nodes](#a-front-and-its-nodes)
 - [Three machines](#three-machines)
@@ -40,30 +41,40 @@ flowchart TB
     front <-- WireGuard --> b
 ```
 
-- **The front** is the one machine people reach. It signs them in, serves
-  the UI and every app's address, and keeps what decides: the registry of
-  who owns each workspace and which node it is on, the SSH CAs and host
-  keys, the secrets, the paired computers and the quotas.
-- **A node** runs workspaces' VMs and keeps their disks. It is reached by
-  the front only, and is told at every start what the start needs.
-- **WireGuard**, `wg-workbench`, UDP port 51820, joins them hub and spoke:
-  each node is a peer of the front and of nothing else, so nodes never
-  reach each other. A node keeps its tunnel up, so the front needs no
-  node's address. Through it, the UI asks a node's API, `workbench-node`,
-  on TCP port 7910, and a node asks the front's, `workbench-front`, on
-  7911, for its starts.
-- **One build.** The front and its nodes are deployed together. Each
-  request between them carries the package's build; one of another build
-  is refused.
+The front is the one machine people reach. It signs them in and serves
+the UI and every app's address. It also keeps everything that decides:
 
-A host on its own is a front and a node on one machine, which reaches its
+- the registry of who owns each workspace and which node it is on
+- the SSH CAs and host keys
+- the secrets
+- the paired computers
+- the quotas
+
+A node runs workspaces' VMs and keeps their disks. Only the front reaches
+it. The front tells it what each start needs, at every start.
+
+WireGuard joins them hub and spoke, on `wg-workbench`, UDP port 51820.
+Each node is a peer of the front and of nothing else, so nodes never
+reach each other. A node keeps its tunnel up, so the front needs no
+node's address. Two APIs run through the tunnel:
+
+| API | Port | Who asks it |
+|---|---|---|
+| `workbench-node`, on each node | TCP 7910 | the UI |
+| `workbench-front`, on the front | TCP 7911 | each node, for its starts |
+
+The front and its nodes are one build, deployed together. Each request
+between them carries the package's build, and a request from another
+build is refused.
+
+A host on its own is a front and a node on one machine. It reaches its
 node through Unix sockets, without WireGuard.
 
 ## Three machines
 
-[examples/fleet](../examples/fleet) is a fleet of three machines, each a
-`nixosConfiguration` of its own: the front, and nodes `a` and `b`.
-`checks.fleet` evaluates them, so they stay what the module takes.
+[examples/fleet](../examples/fleet) is a fleet of three machines: the
+front, and nodes `a` and `b`. Each is a `nixosConfiguration` of its own.
+`checks.fleet` evaluates them, so they stay valid for the module.
 
 ```text
 examples/fleet/
@@ -75,7 +86,8 @@ examples/fleet/
 └── hardware/     # each machine's hardware-configuration.nix: yours
 ```
 
-Every machine is the module, the one fleet, its role and its hardware:
+Every machine imports the module, the one fleet, its role and its
+hardware:
 
 ```nix
 # flake.nix
@@ -95,9 +107,9 @@ nixosConfigurations = {
 };
 ```
 
-**The fleet** is what all of them must agree on: the domain, the tunnel,
+The fleet is what all machines must agree on: the domain, the tunnel,
 the nodes and the workspaces. A machine learns of the others only from
-it, so it is one file, imported alike, and deployed to all of them.
+it. So the fleet is one file, imported alike and deployed to all of them.
 
 ```nix
 # fleet.nix, in short
@@ -118,9 +130,9 @@ services.workbench.fleet = {
 };
 ```
 
-**A role** is what only one machine has. The front has the UI, single
-sign-on, the certificate and self-service; a node, its name, the
-interface its workspaces go out through, and its own private key:
+A role is what only one machine has. The front has the UI, single
+sign-on, the certificate and self-service. A node has its name, the
+interface its workspaces go out through, and its own private key.
 
 ```nix
 # front.nix, in short
@@ -149,18 +161,23 @@ services.workbench.node = {
 | Web UI, single sign-on, certificate, self-service | | ✓ | |
 | Its name, the workspaces' NAT interface | | | ✓ |
 
-**Keys.** Each machine has a WireGuard key pair. The private key stays on
-it, a file readable by `systemd-network`, such as a sops secret; the
-public key goes in the fleet:
+### Keys
+
+Each machine has a WireGuard key pair. The private key stays on the
+machine, in a file `systemd-network` can read, such as a sops secret.
+The public key goes in the fleet:
 
 ```sh
 wg genkey | tee wireguard.key | wg pubkey   # the public key, for fleet.nix
 ```
 
-**Deploying.** All three from one commit and one `flake.lock`: each
-request between the front and a node carries the package's build, and one
-of another build is refused both ways. A node left behind runs its VMs
-but takes no new workspace, and its starts wait, until it catches up.
+### Deploying
+
+Deploy all three from one commit and one `flake.lock`. Each request
+between the front and a node carries the package's build, and both sides
+refuse a request from another build. A node left behind keeps running
+its VMs. It takes no new workspace, and its starts wait until it catches
+up.
 
 ```sh
 nixos-rebuild switch --flake .#front --target-host root@front.example.com
@@ -169,10 +186,10 @@ nixos-rebuild switch --flake .#b --target-host root@node-b.example.com
 ```
 
 Each node brings `wg-workbench` up to the front's endpoint and keeps it
-up; the front takes it as a peer by its public key. `alice` starts on `a`
-and `bob` on `b`, each asking the front for its start. On the front,
-`wg show wg-workbench` has a handshake with each node, and the host page
-a section for each:
+up. The front takes each node as a peer by its public key. `alice`
+starts on `a` and `bob` on `b`, and each asks the front for its start.
+On the front, `wg show wg-workbench` shows a handshake with each node,
+and the host page has a section for each:
 
 ![The host page, for an admin: a section per node, with its state, memory, disk and workspaces, Close, and Move… on each workspace made in the UI](fleet/host.png)
 
@@ -180,42 +197,55 @@ A declared workspace has no Move… there: its node is its `node` in Nix.
 
 ### Another node
 
-To plug in `c`: a key pair on it; in `fleet.nix`, `nodes.c` with a
-subnet and a tunnel address no other node has; a `node-c.nix` with
-`name = "c"`; and `c = machine "node-c";` in the flake. Then deploy every
-machine: the front peers with it, and the host page shows it once it
-answers. New workspaces may go there from then on; none moves by itself.
+To plug in node `c`:
 
-The front may be a node too: `nodes.front` in the fleet, and `node` on in
-`front.nix`, with `name = "front"`. It reaches its own node through Unix
-sockets, without WireGuard. A host on its own is that, with no other
-node, and no key at all.
+1. Make a key pair on it.
+2. In `fleet.nix`, add `nodes.c` with a subnet and a tunnel address no
+   other node has.
+3. Add a `node-c.nix` with `name = "c"`.
+4. Add `c = machine "node-c";` to the flake.
+5. Deploy every machine.
+
+The front then peers with `c`, and the host page shows it once it
+answers. New workspaces may go there from then on. No existing workspace
+moves by itself.
+
+The front may be a node too. Add `nodes.front` to the fleet, and turn
+`node` on in `front.nix` with `name = "front"`. The front then reaches
+its own node through Unix sockets, without WireGuard. A host on its own
+is exactly that, with no other node and no key at all.
 
 ## What people see
 
-Owners see nothing of nodes. Their workspaces are where they always were;
-one being moved is **Moving**, and one whose node doesn't answer is
-**Unreachable**.
+Owners see nothing of nodes. Their workspaces are where they always
+were. A workspace being moved shows Moving, and one whose node doesn't
+answer shows Unreachable.
 
 ![alice's workspaces, as an owner sees them](fleet/list.png)
 
-Admins see every workspace, and in its panel its node and address.
+Admins see every workspace. Its panel shows its node and address.
 
 ![carol, an admin: bob's workspace, on node b](fleet/panel-admin.png)
 
 ## Where a new workspace goes
 
 A workspace made in the UI goes to the node an admin picks in New
-workspace, or else to the open node with the most free memory: its
-`MemAvailable`, less what no workspace grows into. That node must have the
-workspace's boot memory free, its disk size free on disk, and as much
-memory as the workspace may grow to; otherwise the request is refused.
-The node is picked once, when it is made, and kept in the registry.
+workspace. Without a pick, it goes to the open node with the most free
+memory: its `MemAvailable`, less what no workspace grows into.
+
+That node must have free:
+
+- the workspace's boot memory
+- its disk size, on disk
+- as much memory as the workspace may grow to
+
+Otherwise the request is refused. The node is picked once, when the
+workspace is made, and kept in the registry.
 
 Owners pick nothing. An admin's New workspace lists every node with its
-free memory, its workspaces' total maximum and its free disk, the one
-placement would take preselected; a closed node, one that doesn't answer
-and one of another build can't be picked.
+free memory, its workspaces' total maximum and its free disk. The node
+placement would take is preselected. A closed node, a node that doesn't
+answer and a node of another build can't be picked.
 
 ![New workspace, for an admin: Node, with each node's free memory, how far its workspaces may grow together and its free disk](fleet/new-admin.png)
 
@@ -224,8 +254,8 @@ that node's subnet.
 
 ## Starting a workspace
 
-Every start asks the front, which answers a node only for its own
-workspaces, from its tunnel address only:
+Every start asks the front. The front answers a node only for that
+node's own workspaces, and only from its tunnel address:
 
 ```mermaid
 sequenceDiagram
@@ -238,17 +268,17 @@ sequenceDiagram
 ```
 
 A node holds a workspace's secrets only while it runs, in its runtime
-directory, never on its disk. A start the front refuses, or one while the
-front can't be reached, is tried again every 10 seconds: a node that
-reboots while its front is down waits, its workspaces with it, until the
-front is back.
+directory, never on its disk. If the front refuses a start or can't be
+reached, the node tries again every 10 seconds. A node that reboots
+while its front is down waits, with its workspaces, until the front is
+back.
 
 ## A node that doesn't answer
 
-Its workspaces are **Unreachable**, and their actions wait. Their apps
-still answer while their VMs run: the front checks who may open an app
-in its registry, not on the node. The tunnel to SSH refuses, since the
-front can't tell their VMs run.
+Its workspaces show Unreachable, and their actions wait. Their apps
+still answer while their VMs run, because the front checks who may open
+an app in its registry, not on the node. The tunnel to SSH refuses,
+since the front can't tell whether their VMs run.
 
 ![bob's workspace, whose node doesn't answer, as bob sees it: Unreachable, its actions waiting](fleet/unreachable.png)
 
@@ -256,50 +286,61 @@ front can't tell their VMs run.
 
 ## Closing a node
 
-An admin closes a node on the host page: it runs what it has, and takes
-neither new workspaces nor moves, until Reopen. The front keeps it closed
-across reboots, in `/var/lib/workbench/closed/<node>`. To empty a node,
-for maintenance or to unplug it, close it and move its workspaces away.
+An admin closes a node on the host page. A closed node keeps running
+what it has, and takes neither new workspaces nor moves until Reopen.
+The front keeps it closed across reboots, in
+`/var/lib/workbench/closed/<node>`.
+
+To empty a node, for maintenance or to unplug it, close it and move its
+workspaces away.
 
 ![The host page: node b closed, and Reopen b](fleet/host-closed.png)
 
 ## Moving a workspace
 
-An admin moves a workspace made in the UI with Move… on the host page, or
-`workbench move <ws> <node>` on the front, to an open node of the same
-build.
+An admin moves a workspace made in the UI to an open node of the same
+build. Either use Move… on the host page, or run
+`workbench move <ws> <node>` on the front.
 
 ![Move…: the open nodes of the same build it may go to, with their free memory and disk](fleet/move.png)
 
-`workbench-move@<ws>` runs it on the front, in phases the registry keeps,
-so a front that restarts in the middle picks it up where it was:
+`workbench-move@<ws>` runs the move on the front, in phases the registry
+keeps. A front that restarts in the middle picks the move up where it
+was.
 
 ```mermaid
 flowchart LR
     reserve["reserve<br/>an address on the destination"] --> stop["stop<br/>on the source"] --> copy["copy<br/>the disk's data, sha256 on both sides"] --> switch["switch<br/>the record's node and address"] --> start["start<br/>on the destination"] --> clean["clean up<br/>the source's disk"]
 ```
 
-A move that fails before the switch goes back: the destination's copy
-goes, and the workspace starts again on the source if it ran. One that
-fails to start on the destination switches back first. A front restarted
-in the middle goes back before the switch, and on after it. The source's
-disk goes last. Only the disk's data travels, through the front:
-40 GiB at 1 Gb/s is about 6 minutes, for which the workspace is down and
-**Moving**.
+When a move fails:
+
+- Before the switch, it goes back. The destination's copy is deleted,
+  and the workspace starts again on the source if it ran.
+- At the start on the destination, it switches back first, then goes
+  back the same way.
+- If the front restarts in the middle, the move goes back when it was
+  before the switch, and goes on when it was after it.
+
+The source's disk is deleted last. Only the disk's data travels, through
+the front. 40 GiB at 1 Gb/s takes about 6 minutes, and the workspace is
+down and shows Moving for that time.
 
 ![A workspace being moved: down, its actions waiting until it's there](fleet/moving.png)
 
-A move gives the workspace an address in the new node's subnet, which the
-guest takes from `workspace.json` as it boots. A declared workspace moves
-when its `node` and `ip` change in Nix: at the deploy, the front finds its
-disk on another node and moves it through the same phases.
+A move gives the workspace an address in the new node's subnet. The
+guest reads it from `workspace.json` as it boots.
+
+A declared workspace moves when its `node` and `ip` change in Nix. At
+the deploy, the front finds its disk on another node and moves it
+through the same phases.
 
 ## From a terminal
 
-A workspace's SSH server is reached through the front, from the person's
-own computer, with nothing but HTTPS between them. Its Connect page makes
-a pairing code, which `workbench-connect`, a static binary, trades for a
-credential of that computer's:
+People reach a workspace's SSH server through the front, from their own
+computer, with nothing but HTTPS between them. The workspace's Connect
+page makes a pairing code. `workbench-connect`, a static binary, trades
+that code for a credential of that computer's.
 
 ![A workspace's Connect page: the pairing command](fleet/connect.png)
 
@@ -316,10 +357,10 @@ sequenceDiagram
     S-->>V: SSH, end to end: the user certificate, the host's from the host CA
 ```
 
-The front passes the session's bytes, and can't read them. While the
-tunnel is open, it asks the device and the owner again every 30 seconds.
-Your devices lists the computers paired, and revokes them, which ends
-their sessions.
+The front passes the session's bytes and can't read them. While the
+tunnel is open, the front checks the device and the owner again every 30
+seconds. Your devices lists the paired computers and can revoke them.
+Revoking a computer ends its sessions.
 
 ![Your devices: the computers paired](fleet/devices.png)
 
@@ -327,7 +368,7 @@ their sessions.
 
 A host on its own already is a front and a node. Its first deploy as a
 fleet makes a record of each workspace made in its UI, and restarts no
-VM. A host that becomes the node of a new front takes its configs there
+VM. A host that becomes the node of a new front moves its configs there
 with `workbench front import`. The README's [From one host to a front
 and a node](../README.md#from-one-host-to-a-front-and-a-node) has the
 steps.
