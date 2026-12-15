@@ -14,7 +14,7 @@ use workbench::state::OpenLinkError;
 use workbench_model::apps::{AppInfo, BootApp};
 use workbench_model::memory::Ceiling;
 use workbench_model::self_service::{AppsRequest, Limits, MemoryRequest, Outcome, Request as Asked};
-use workbench_model::{App, State, Verb, Workspace};
+use workbench_model::{App, State, Threads, Verb, Workspace};
 
 use super::*;
 
@@ -635,6 +635,7 @@ async fn people_in_the_group_make_their_own() {
     let asked: Asked = serde_json::from_slice(&std::fs::read(paths.request("alice-dev")).unwrap()).unwrap();
     assert_eq!((asked.owner.as_str(), asked.ssh_authorized_keys.as_slice()), ("alice", [KEY.to_owned()].as_slice()));
     assert_eq!(asked.apps, ["t3code"]);
+    assert_eq!(asked.threads, Threads::ON, "a form that doesn't say has threads");
     assert!(body_has_apps(&s).await, "the form offers the host's apps");
 
     for (bad, says) in [
@@ -656,6 +657,53 @@ async fn body_has_apps(s: &AppState) -> bool {
     body.contains(r#"name="apps[0]" value="t3code" checked"#)
         && body.contains(r#"name="apps[1]" value="herdr">"#)
         && body.contains("Terminal · ")
+}
+
+/// The form turns a new workspace's T3 threads off, and comes back with
+/// them as they were; its details say whether they are on.
+#[tokio::test]
+async fn a_workspace_without_threads() {
+    let _turn = TURN.lock().await;
+    let bare = Workspace { threads: Threads::OFF, ..made("alice-dev", "alice") };
+    let (dir, fake) = self_serve(vec![bare], Some(Outcome { ok: true, ..Outcome::default() }));
+    let s = state_with(fake, |l| l.quota = 3);
+    let paths = Paths(dir.path().to_owned());
+    let as_alice = |req| with_groups(req, "workbench");
+
+    let (_, _, body) = send(ui(&s), as_alice(get("/new", "alice"))).await;
+    assert!(body.contains(r#"<select name="threads">"#), "{body}");
+    assert!(body.contains(r#"<option value="on" selected>Each in its own Ubuntu"#), "on by default: {body}");
+    assert!(body.contains(r#"<option value="off">Off · all NixOS"#), "{body}");
+
+    let form = "name=alice-nix&memory_gib=8&disk_gib=64&apps%5B0%5D=t3code&threads=off";
+    let (_, h, _) = send(ui(&s), as_alice(post("/api/create", "alice", ORIGIN, form))).await;
+    assert_eq!(h[header::LOCATION], "/?w=alice-nix");
+    let written = std::fs::read(paths.request("alice-nix")).unwrap();
+    assert_eq!(serde_json::from_slice::<Asked>(&written).unwrap().threads, Threads::OFF);
+    assert!(String::from_utf8(written).unwrap().contains(r#""threads":false"#));
+    let form = "name=alice-on&memory_gib=8&disk_gib=64&threads=on";
+    send(ui(&s), as_alice(post("/api/create", "alice", ORIGIN, form))).await;
+    let written = std::fs::read_to_string(paths.request("alice-on")).unwrap();
+    assert!(!written.contains("threads"), "on is what nothing says: {written}");
+
+    // A refused form comes back with them off, and a value neither on nor
+    // off is refused.
+    let form = "name=bob-x&memory_gib=8&disk_gib=64&threads=off";
+    let (_, h, _) = send(ui(&s), as_alice(post("/api/create", "alice", ORIGIN, form))).await;
+    let to = h[header::LOCATION].to_str().unwrap();
+    assert!(to.contains("&threads=off&"), "{to}");
+    let (_, _, body) = send(ui(&s), as_alice(get(to, "alice"))).await;
+    assert!(body.contains(r#"<option value="off" selected>"#) && body.contains(r#"<option value="on">"#), "{body}");
+    let form = "name=alice-x&memory_gib=8&disk_gib=64&threads=maybe";
+    let (_, h, _) = send(ui(&s), as_alice(post("/api/create", "alice", ORIGIN, form))).await;
+    let to = h[header::LOCATION].to_str().unwrap();
+    assert!(to.starts_with("/new?error=") && to.contains("T3%20threads"), "{to}");
+    assert!(!paths.request("alice-x").exists());
+
+    let (_, _, panel) = send(ui(&s), as_alice(get("/?w=alice-dev", "alice"))).await;
+    assert!(panel.contains("<dt>T3 threads</dt><dd>Off · all NixOS</dd>"), "{panel}");
+    let (_, _, panel) = send(ui(&s), as_alice(get("/?w=alice", "alice"))).await;
+    assert!(panel.contains("<dt>T3 threads</dt><dd>Each in its own Ubuntu</dd>"), "{panel}");
 }
 
 /// A workspace made at run time changes its apps through the host's unit;

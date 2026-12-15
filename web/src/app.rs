@@ -14,8 +14,8 @@ use workbench_model::connect::{CODE_MINUTES, ConnectView, DEVICE_DAYS, DeviceRow
 use workbench_model::fleet::{NodeSection, NodeState, NodeView};
 use workbench_model::self_service::{MIN_DISK_GIB, NewView};
 use workbench_model::{
-    App, Change, Filter, HostView, List, OpenBlocker, PoolView, Quotas, Row, Snapshot, Stage, State, Verb, Viewer,
-    Workspace, gib, pct,
+    App, Change, Filter, HostView, List, OpenBlocker, PoolView, Quotas, Row, Snapshot, Stage, State, Threads, Verb,
+    Viewer, Workspace, gib, pct,
 };
 
 use crate::api::{self, Control, MakeDeviceLink};
@@ -146,6 +146,11 @@ const ICON_EDIT: &str = "M12 20h8M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z";
 
 fn initials(name: &str) -> String {
     name.chars().take(2).collect::<String>().to_uppercase()
+}
+
+/// Where a workspace's T3 Code threads run, as its form and details say.
+fn threads_name(t: Threads) -> &'static str {
+    if t.is_on() { "Each in its own Ubuntu" } else { "Off · all NixOS" }
 }
 
 /// The top bar: the mark, the find field on the list, and the user.
@@ -854,6 +859,8 @@ fn Peek(snap: RwSignal<Snapshot>, list: Memo<List>, name: String) -> impl IntoVi
                     {(!ws.owner.is_empty()).then(|| view! { <dt>"Owner"</dt><dd>{ws.owner.clone()}</dd> })}
                     {(!ws.node.is_empty()).then(|| view! { <dt>"Node"</dt><dd class="mono">{ws.node.clone()}</dd> })}
                     {(!ws.ip.is_empty()).then(|| view! { <dt>"IP"</dt><dd class="mono">{ws.ip.clone()}</dd> })}
+                    {(!ws.threads.is_on() || ws.app("t3code").is_some())
+                        .then(|| view! { <dt>"T3 threads"</dt><dd>{threads_name(ws.threads)}</dd> })}
                     {(ws.max_memory_bytes > 0)
                         .then(|| {
                             // An admin changes how far one made at run time grows,
@@ -2631,6 +2638,7 @@ fn NewPage() -> impl IntoView {
                             disk: get("disk"),
                             keys: get("keys"),
                             apps: query.with_untracked(|q| q.get("apps")),
+                            threads: get("threads"),
                             node: get("node"),
                         };
                         view! { <NewForm viewer=snap.viewer new filled /> }.into_any()
@@ -2653,6 +2661,7 @@ struct Filled {
     keys: String,
     /// The apps picked, by id and comma: none when the form wasn't sent.
     apps: Option<String>,
+    threads: String,
     node: String,
 }
 
@@ -2713,6 +2722,10 @@ fn NewForm(viewer: Viewer, new: NewView, filled: Filled) -> impl IntoView {
             </fieldset>
         }
     });
+    // On unless a refused form turned them off.
+    let off = filled.threads.parse() == Ok(Threads::OFF);
+    let threads = [Threads::ON, Threads::OFF]
+        .map(|t| view! { <option value=t.form_value() selected=t.is_on() != off>{threads_name(t)}</option> });
     // An admin picks the node, from the one placement takes.
     let node = (!new.nodes.is_empty()).then(|| {
         let chosen = if filled.node.is_empty() { new.node.clone() } else { filled.node.clone() };
@@ -2758,6 +2771,10 @@ fn NewForm(viewer: Viewer, new: NewView, filled: Filled) -> impl IntoView {
                         <small>{format!("{0} or {0}-something: lowercase letters, digits and dashes.", new.slug)}</small>
                     </label>
                     {apps}
+                    <label>
+                        <span>"T3 threads"</span>
+                        <select name="threads">{threads}</select>
+                    </label>
                     {node}
                     <label>
                         <span>"SSH keys"</span>

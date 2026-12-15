@@ -104,10 +104,11 @@ pub async fn create(
     memory_gib: String,
     disk_gib: String,
     #[server(default)] apps: Vec<String>,
+    #[server(default)] threads: String,
     #[server(default)] node: String,
 ) -> Result<(), ServerFnError> {
     let (state, viewer) = crate::server::request()?;
-    let form = crate::server::CreateForm { name, ssh_keys, memory_gib, disk_gib, apps, node };
+    let form = crate::server::CreateForm { name, ssh_keys, memory_gib, disk_gib, apps, threads, node };
     state.create_action(&viewer, form).await
 }
 

@@ -577,6 +577,26 @@ async fn admins_pick_the_node() {
     assert_eq!(asked.node, "", "a non-admin's pick is ignored");
 }
 
+/// A workspace's threads are its record's, whether its node answers or
+/// not; a request turns them off for a new one.
+#[tokio::test]
+async fn threads_are_the_records() {
+    let _turn = TURN.lock().await;
+    let f = front();
+    f.fleet().registry.put(&Record { threads: Threads::OFF, ..record("dave", "dave", "c", "10.232.2.128") }).unwrap();
+    let all = listed(&f.state, "carol").await;
+    assert_eq!(find(&all, "dave").threads, Threads::OFF, "its node doesn't answer");
+    assert_eq!(find(&all, "alice-dev").threads, Threads::ON);
+    let (_, _, body) = send(ui(&f.state), get("/?w=dave", "carol")).await;
+    assert!(body.contains("<dt>T3 threads</dt><dd>Off · all NixOS</dd>"), "{body}");
+
+    let form = "name=carol&memory_gib=8&disk_gib=64&apps%5B0%5D=t3code&threads=off";
+    let (_, h, _) = send(ui(&f.state), post("/api/create", "carol", ORIGIN, form)).await;
+    assert_eq!(h[header::LOCATION], "/?w=carol");
+    let asked: Asked = serde_json::from_slice(&std::fs::read(f.fleet().paths().request("carol")).unwrap()).unwrap();
+    assert_eq!(asked.threads, Threads::OFF);
+}
+
 /// Admins close a node, which the front keeps in `<stateDir>/closed`, and
 /// reopen it, on the host page, whether it answers or not.
 #[tokio::test]

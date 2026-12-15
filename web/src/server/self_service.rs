@@ -16,7 +16,7 @@ use workbench_model::memory::Ceiling;
 use workbench_model::self_service::{
     AppsRequest, Limits, MemoryRequest, NewView, Outcome, QuotaRow, Request, parse_ssh_keys, quota_of, slug,
 };
-use workbench_model::{GIB, Quotas, State, Verb, Viewer, Workspace, is_user_name};
+use workbench_model::{GIB, Quotas, State, Threads, Verb, Viewer, Workspace, is_user_name};
 
 use super::{AppState, SelfService, encode, refuse, see_other, status, told_error, told_outcome};
 
@@ -33,6 +33,8 @@ pub struct CreateForm {
     pub memory_gib: String,
     pub disk_gib: String,
     pub apps: Vec<String>,
+    /// `on` or `off`, for its T3 threads; on when empty.
+    pub threads: String,
     /// The node an admin picked.
     pub node: String,
 }
@@ -45,12 +47,13 @@ impl CreateForm {
         let keys = if keys.len() <= MAX_KEYS_BACK { keys } else { String::new() };
         let apps: Vec<&str> = self.apps.iter().take(16).map(String::as_str).collect();
         format!(
-            "/new?error={}&name={}&memory={}&disk={}&apps={}&node={}&keys={keys}",
+            "/new?error={}&name={}&memory={}&disk={}&apps={}&threads={}&node={}&keys={keys}",
             encode(error),
             encode(&self.name.chars().take(64).collect::<String>()),
             encode(&self.memory_gib.chars().take(8).collect::<String>()),
             encode(&self.disk_gib.chars().take(8).collect::<String>()),
             encode(&apps.join(",").chars().take(256).collect::<String>()),
+            encode(&self.threads.chars().take(8).collect::<String>()),
             encode(&self.node.chars().take(32).collect::<String>()),
         )
     }
@@ -149,6 +152,13 @@ impl AppState {
         let (Ok(memory), Ok(disk)) = (form.memory_gib.trim().parse::<Ceiling>(), form.disk_gib.trim().parse()) else {
             return refused("Memory and disk must be whole numbers of GiB, or memory auto.");
         };
+        let threads = match form.threads.trim() {
+            "" => Threads::default(),
+            t => match t.parse::<Threads>() {
+                Ok(t) => t,
+                Err(e) => return refused(&e),
+            },
+        };
         // Only an admin picks a node.
         let node = if viewer.admin && !form.node.trim().is_empty() {
             let picked = form.node.trim();
@@ -166,7 +176,7 @@ impl AppState {
             max_memory: memory,
             disk_gib: disk,
             apps: form.apps.clone(),
-            threads: workbench_model::Threads::default(),
+            threads,
             node,
         };
         let limits = self.limits_of(ss).await;

@@ -77,11 +77,30 @@ impl Threads {
     pub fn is_default(&self) -> bool {
         self.0
     }
+
+    /// What a form sends for it: `on` or `off`.
+    #[must_use]
+    pub fn form_value(self) -> &'static str {
+        if self.0 { "on" } else { "off" }
+    }
 }
 
 impl Default for Threads {
     fn default() -> Self {
         Threads::ON
+    }
+}
+
+/// A form's `on` or `off`.
+impl FromStr for Threads {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, String> {
+        match s {
+            "on" => Ok(Threads::ON),
+            "off" => Ok(Threads::OFF),
+            _ => Err(format!("{s:?} isn't on or off for T3 threads.")),
+        }
     }
 }
 
@@ -594,6 +613,15 @@ pub struct PoolView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A form's value for threads is read back as it is written.
+    #[test]
+    fn threads_in_a_form() {
+        for t in [Threads::ON, Threads::OFF] {
+            assert_eq!(t.form_value().parse::<Threads>(), Ok(t));
+        }
+        assert!("yes".parse::<Threads>().unwrap_err().contains("T3 threads"));
+    }
 
     #[test]
     fn names() {
