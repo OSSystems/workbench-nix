@@ -8,7 +8,7 @@ use std::sync::Arc;
 use workbench_model::fleet::Record;
 use workbench_model::memory::Ceiling;
 use workbench_model::self_service::{Outcome, Request};
-use workbench_model::{State, Verb};
+use workbench_model::{State, Threads, Verb};
 
 use crate::fleet::fake::{FakeNode, fleet};
 use crate::fleet::front::Fleet;
@@ -60,6 +60,7 @@ fn request(f: &Fleet, name: &str, owner: &str, node: &str) {
         max_memory: Ceiling::Size(8),
         disk_gib: 64,
         apps: vec!["t3code".into()],
+        threads: Threads::ON,
         node: node.into(),
     };
     let path = f.paths().request(name);
@@ -105,6 +106,21 @@ async fn a_workspace_is_made_where_there_is_room() {
     request(&s.f, "carol", "carol", "");
     assert_eq!(refused(&s.f.create("carol").await.unwrap_err()), crate::fleet::placement::NO_ROOM);
     assert!(s.f.registry.get("carol").unwrap().is_none());
+}
+
+/// A request without threads makes a record without them, which its node
+/// is given.
+#[tokio::test]
+async fn a_workspace_without_threads() {
+    let s = setup();
+    request(&s.f, "alice", "alice", "");
+    let path = s.f.paths().request("alice");
+    let mut v: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    v["threads"] = false.into();
+    std::fs::write(&path, serde_json::to_vec(&v).unwrap()).unwrap();
+    s.f.create("alice").await.unwrap();
+    assert_eq!(s.f.registry.get("alice").unwrap().unwrap().threads, Threads::OFF);
+    assert_eq!(s.b.ws("alice").unwrap().record.threads, Threads::OFF);
 }
 
 /// A create its node fails leaves nothing: on the node, its record, its

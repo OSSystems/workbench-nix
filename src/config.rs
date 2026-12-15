@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use vmkit::hostutil;
 use workbench_model::apps::{Boot, BootApp, is_app_id};
 pub use workbench_model::memory::Ceiling;
-pub use workbench_model::{is_user_name, is_workspace_name};
+pub use workbench_model::{Threads, is_user_name, is_workspace_name};
 
 /// Searched in order for `<workspace>.json`: the declarative configs Nix
 /// renders, then configs made at run time.
@@ -85,6 +85,11 @@ pub struct Config {
     pub agent: String,
     /// The apps it runs, each at `<name>--<id>.<domain>`.
     pub apps: Vec<BootApp>,
+    /// Whether its T3 Code threads run in roots of their own, which
+    /// `workspace.json` tells the guest: on in a config written before
+    /// they could be off.
+    #[serde(skip_serializing_if = "Threads::is_default")]
+    pub threads: Threads,
     /// Only in a config from before apps, whose one app listened here: the
     /// host turns it into one with apps.
     #[serde(rename = "appPort", skip_serializing)]
@@ -483,6 +488,7 @@ pub(crate) mod tests {
                 bundle: "/nix/store/x-t3code-app".into(),
                 ..BootApp::default()
             }],
+            threads: Threads::ON,
             legacy_app_port: 0,
             environment: [("LLM_URL".to_owned(), "https://llm.example".to_owned())].into(),
             environment_files: vec![],
@@ -593,6 +599,19 @@ pub(crate) mod tests {
         assert!(serde_json::to_value(&nixos).unwrap().get("os").is_none(), "written again without it");
         let ubuntu = with("ubuntu").unwrap_err().to_string();
         assert!(ubuntu.contains("Ubuntu guests are no longer supported"), "{ubuntu}");
+    }
+
+    /// A config that doesn't say has threads, as one written before they
+    /// could be off; only off is written.
+    #[test]
+    fn config_threads() {
+        let v = serde_json::to_value(test_config()).unwrap();
+        assert!(v.get("threads").is_none(), "{v}");
+        assert_eq!(parse(&serde_json::to_vec(&v).unwrap()).unwrap().threads, Threads::ON);
+        let off = Config { threads: Threads::OFF, ..test_config() };
+        let v = serde_json::to_value(&off).unwrap();
+        assert_eq!(v["threads"], false);
+        assert_eq!(parse(&serde_json::to_vec(&v).unwrap()).unwrap(), off);
     }
 
     /// `auto` grows to the host's memory, in whole 128 MiB.

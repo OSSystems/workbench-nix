@@ -8,8 +8,8 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::apps::AppInfo;
-use crate::is_workspace_name;
 use crate::memory::Ceiling;
+use crate::{Threads, is_workspace_name};
 
 /// The smallest disk a workspace made at run time gets.
 pub const MIN_DISK_GIB: i64 = 16;
@@ -221,6 +221,10 @@ pub struct Request {
     /// The apps it has, by id.
     #[serde(default)]
     pub apps: Vec<String>,
+    /// Whether its T3 Code threads run in roots of their own: on unless
+    /// the request says otherwise.
+    #[serde(default, skip_serializing_if = "Threads::is_default")]
+    pub threads: Threads,
     /// The node an admin picked for it; empty for the one with the most
     /// free memory.
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -358,9 +362,11 @@ mod tests {
             max_memory: Ceiling::Size(8),
             disk_gib: 64,
             apps: vec!["t3code".into()],
+            threads: Threads::ON,
             node: String::new(),
         };
         assert_eq!(ok.check(&limits), Ok(()));
+        assert_eq!(Request { threads: Threads::OFF, ..ok.clone() }.check(&limits), Ok(()), "without threads");
         // The host's memory, only where the host's is the most.
         let auto = Request { max_memory: Ceiling::Auto, ..ok.clone() };
         assert!(auto.check(&limits).unwrap_err().contains("no auto"));
@@ -401,6 +407,20 @@ mod tests {
         assert_eq!(auto.resolved(&[silent]).host_memory_gib, 0);
         let sized = Limits { max_memory: Ceiling::Size(16), ..Limits::default() };
         assert_eq!(sized.resolved(&[node(128)]), sized);
+    }
+
+    /// A request that doesn't say has threads, as one from before they
+    /// could be off; only off is written.
+    #[test]
+    fn request_threads() {
+        let old = r#"{"name":"alice","owner":"alice","sshAuthorizedKeys":[],"maxMemoryGiB":8,"diskGiB":64}"#;
+        let r: Request = serde_json::from_str(old).unwrap();
+        assert_eq!(r.threads, Threads::ON);
+        assert_eq!(serde_json::to_string(&r).unwrap(), format!("{}{}", &old[..old.len() - 1], r#","apps":[]}"#));
+        let off = Request { threads: Threads::OFF, ..r };
+        let v = serde_json::to_value(&off).unwrap();
+        assert_eq!(v["threads"], false);
+        assert_eq!(serde_json::from_value::<Request>(v).unwrap(), off);
     }
 
     /// A field the Nix modules misspell is refused, not dropped.

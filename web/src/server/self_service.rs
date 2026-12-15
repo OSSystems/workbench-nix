@@ -166,6 +166,7 @@ impl AppState {
             max_memory: memory,
             disk_gib: disk,
             apps: form.apps.clone(),
+            threads: workbench_model::Threads::default(),
             node,
         };
         let limits = self.limits_of(ss).await;

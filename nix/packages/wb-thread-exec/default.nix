@@ -14,11 +14,12 @@ pkgs.writeShellApplication {
   name = "wb-thread-exec";
   text =
     builtins.replaceStrings
-      [ "@out@" "@base@" "@env@" "@path@" ]
+      [ "@out@" "@base@" "@env@" "@jq@" "@path@" ]
       [
         (placeholder "out")
         "${base}"
         (lib.getExe' pkgs.coreutils "env")
+        (lib.getExe pkgs.jq)
         (lib.makeBinPath [
           pkgs.coreutils
           pkgs.findutils

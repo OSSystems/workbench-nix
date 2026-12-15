@@ -152,7 +152,9 @@ rec {
   # config/app/threads: wb-thread-exec, the shell and agents T3 Code runs
   # through it, and the policy that points T3 Code at those agents, which
   # guests link to. T3 Code's own wrapper puts its codex first on the
-  # PATH; a policy file the host no longer shares is no policy.
+  # PATH; a policy file the host no longer shares is no policy. Every
+  # workspace has them: one whose threads are off says so in its
+  # workspace.json, and wb-thread-exec runs its commands as they are.
   threadExec = pkgs.callPackage ../../../packages/wb-thread-exec { inherit (fleet.threads) base; };
   threadsDir = "/run/workspace/config/app/threads";
   threads =
@@ -306,25 +308,30 @@ rec {
     // vmPaths
     // {
       inherit (fleet) image imageFormat;
-    };
+    }
+    # Only when off, as `workbench` writes it.
+    // lib.optionalAttrs (!ws.threads) { threads = false; };
 
   # A declared workspace's record on the front: who owns it, the node and
   # address Nix gives it, what it is made of, and its secrets, paths on
   # the front.
-  record = name: ws: {
-    inherit name;
-    inherit (ws)
-      owner
-      node
-      ip
-      apps
-      diskGiB
-      ;
-    maxMemoryGiB = maxGiBOf ws;
-    sshAuthorizedKeys = map lib.strings.trim ws.sshAuthorizedKeys;
-    secretsDir = secretsDirOf name ws;
-    environmentFiles = environmentFilesOf ws;
-  };
+  record =
+    name: ws:
+    {
+      inherit name;
+      inherit (ws)
+        owner
+        node
+        ip
+        apps
+        diskGiB
+        ;
+      maxMemoryGiB = maxGiBOf ws;
+      sshAuthorizedKeys = map lib.strings.trim ws.sshAuthorizedKeys;
+      secretsDir = secretsDirOf name ws;
+      environmentFiles = environmentFilesOf ws;
+    }
+    // lib.optionalAttrs (!ws.threads) { threads = false; };
 
   # The system a new NixOS disk starts with: the guest module alone, until
   # the owner rebuilds from the flake it writes to /etc/nixos.

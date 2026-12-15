@@ -22,7 +22,7 @@ use vmkit::virtiofs;
 
 use workbench_model::apps::app_url;
 
-use crate::config::{self, Config};
+use crate::config::{self, Config, Threads};
 
 /// The largest closure listing or registration copied to the guest.
 const MAX_CLOSURE_FILE: u64 = 64 << 20;
@@ -212,6 +212,11 @@ pub struct GuestConfig {
     /// The apps the agent runs.
     #[serde(default)]
     pub apps: Vec<GuestApp>,
+    /// Whether T3 Code's threads run in roots of their own: `false` only
+    /// when they don't, so a guest of an earlier release reads what it
+    /// always did.
+    #[serde(default, skip_serializing_if = "Threads::is_default")]
+    pub threads: Threads,
 }
 
 /// An app in `workspace.json`: its bundle is `config/apps/<id>`.
@@ -254,6 +259,7 @@ impl GuestConfig {
                     oneshot: a.oneshot,
                 })
                 .collect(),
+            threads: c.threads,
         }
     }
 
@@ -637,6 +643,11 @@ mod tests {
         let gc = GuestConfig::of(&c);
         assert_eq!(gc.app_port, 3773, "the first app with a port");
         assert_eq!(serde_json::to_value(&gc.apps[0]).unwrap(), serde_json::json!({"id": "herdr", "name": "T3 Code"}));
+        // Threads off, which a guest reads as `threads: false`.
+        let off = GuestConfig::of(&Config { threads: Threads::OFF, ..test_config() });
+        let v = serde_json::to_value(&off).unwrap();
+        assert_eq!(v["threads"], false);
+        assert_eq!(serde_json::from_value::<GuestConfig>(v).unwrap(), off);
     }
 
     /// The secrets share a start writes from what the front collected.

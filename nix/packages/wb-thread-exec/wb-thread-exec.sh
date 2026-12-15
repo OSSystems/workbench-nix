@@ -2,18 +2,26 @@
 # T3CODE_THREAD_ID, as its caller, in their directory and with their
 # environment. A thread's root is an overlay of a read-only Ubuntu, with
 # the guest's homes, store, /tmp, /proc, /sys and /dev: what it installs
-# is its own. Outside a thread, or in a guest that doesn't isolate them,
-# COMMAND runs as it is. A COMMAND of --shell is the caller's login shell,
-# as the accounts of the root it runs in say.
+# is its own. Outside a thread, in a guest that doesn't isolate them, or
+# in a workspace whose workspace.json has `"threads": false`, COMMAND
+# runs as it is. A COMMAND of --shell is the caller's login shell, as the
+# accounts of the root it runs in say.
 
 self=@out@/bin/wb-thread-exec
 base=@base@
+workspace=/run/workspace/config/workspace.json
 state=/var/lib/wb
 run=/run/wb
 
 die() {
   echo "wb-thread-exec: $*" >&2
   exit 1
+}
+
+# Whether the workspace's threads are off, as its workspace.json says:
+# on when it says nothing, as a host of an earlier release writes it.
+threads_off() {
+  [ -e "$workspace" ] && @jq@ -e '.threads == false' "$workspace" >/dev/null 2>&1
 }
 
 # The login shell of UID in the accounts of ROOT, or /bin/sh if ROOT
@@ -32,7 +40,7 @@ login_shell() {
 if [ "${1-}" != --enter ]; then
   [ $# -gt 0 ] || die "usage: wb-thread-exec COMMAND [ARG]..."
   id=${T3CODE_THREAD_ID-}
-  if [ -z "$id" ] || [ "${WB_THREAD-}" = "$id" ] || [ ! -e /etc/wb/threads ]; then
+  if [ -z "$id" ] || [ "${WB_THREAD-}" = "$id" ] || [ ! -e /etc/wb/threads ] || threads_off; then
     if [ "$1" = --shell ]; then
       shift
       set -- "$(login_shell "" "$UID")" "$@"

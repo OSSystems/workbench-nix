@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::apps::Boot;
 use crate::memory::Ceiling;
-use crate::{Workspace, is_user_name, is_workspace_name};
+use crate::{Threads, Workspace, is_user_name, is_workspace_name};
 
 /// The header every request and answer between a front and its nodes
 /// carries: the sender's version, which must be the receiver's.
@@ -42,6 +42,10 @@ pub struct Record {
     pub disk_gib: i64,
     /// Its apps, by id.
     pub apps: Vec<String>,
+    /// Whether its T3 Code threads run in roots of their own: on in a
+    /// record written before it could be off.
+    #[serde(skip_serializing_if = "Threads::is_default")]
+    pub threads: Threads,
     /// Declared in Nix, which places it: not made at run time.
     #[serde(skip_serializing_if = "is_false")]
     pub declared: bool,
@@ -456,6 +460,20 @@ mod tests {
                 .unwrap();
         assert!(declared.declared && declared.validate().is_ok(), "a declared record needs no more");
         assert!(serde_json::from_str::<Record>(r#"{"name":"x","sudo":true}"#).is_err(), "unknown fields");
+    }
+
+    /// Threads are on in a record that doesn't say, as one written before
+    /// they could be off; only off is written.
+    #[test]
+    fn record_threads() {
+        assert_eq!(record().threads, Threads::ON);
+        let off = Record { threads: Threads::OFF, ..record() };
+        let v = serde_json::to_value(&off).unwrap();
+        assert_eq!(v["threads"], false);
+        assert_eq!(serde_json::from_value::<Record>(v).unwrap(), off);
+        let mut on = serde_json::to_value(record()).unwrap();
+        on["threads"] = true.into();
+        assert_eq!(serde_json::from_value::<Record>(on).unwrap(), record());
     }
 
     /// A record from when workspaces could be Ubuntu still loads, and is

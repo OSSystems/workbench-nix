@@ -317,6 +317,7 @@ fn unchecked_config_of(t: &Template, r: &Request, ip: &str, uid: u32) -> anyhow:
         packages: t.packages.clone(),
         agent: t.agent.clone(),
         apps: t.apps_of(&r.apps)?,
+        threads: r.threads,
         legacy_app_port: 0,
         environment: t.environment.clone(),
         environment_files: t.environment_files.clone(),
@@ -350,6 +351,7 @@ pub fn refreshed(t: &Template, c: &Config) -> anyhow::Result<Config> {
         max_memory: c.max_mem.map(|mib| mib / 1024),
         disk_gib: c.disk_gib,
         apps,
+        threads: c.threads,
         node: String::new(),
     };
     let mut t = t.clone();
@@ -373,6 +375,7 @@ pub fn request_of(r: &Record) -> anyhow::Result<Request> {
         max_memory: r.max_memory,
         disk_gib: r.disk_gib,
         apps: r.apps.clone(),
+        threads: r.threads,
         node: String::new(),
     })
 }
@@ -389,6 +392,7 @@ pub fn record_of(req: &Request, node: &str, ip: &str) -> Record {
         max_memory: req.max_memory,
         disk_gib: req.disk_gib,
         apps: req.apps.clone(),
+        threads: req.threads,
         ..Record::default()
     }
 }
@@ -406,6 +410,7 @@ pub fn record_of_config(c: &Config, node: &str) -> Record {
         max_memory: c.max_mem.map(|mib| mib / 1024),
         disk_gib: c.disk_gib,
         apps: c.apps.iter().map(|a| a.id.clone()).collect(),
+        threads: c.threads,
         ..Record::default()
     }
 }
@@ -428,6 +433,7 @@ pub fn render_kept(t: &Template, r: &Record, kept: &Config) -> anyhow::Result<Co
     c.ssh_authorized_keys.clone_from(&r.ssh_authorized_keys);
     c.max_mem = r.max_memory.map(|gib| gib * 1024);
     c.disk_gib = r.disk_gib;
+    c.threads = r.threads;
     c.apps = r.apps.iter().filter_map(|id| t.apps.iter().find(|a| a.id == *id).cloned()).collect();
     c.legacy_app_port = 0;
     refreshed(t, &c)
@@ -913,6 +919,7 @@ pub async fn setup(t: &Template) -> anyhow::Result<()> {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use workbench_model::Threads;
     use workbench_model::memory::Ceiling;
 
     use super::*;
@@ -973,6 +980,7 @@ pub(crate) mod tests {
             max_memory: Ceiling::Size(8),
             disk_gib: 64,
             apps: vec!["t3code".into()],
+            threads: Threads::ON,
             node: String::new(),
         }
     }
@@ -1092,14 +1100,22 @@ pub(crate) mod tests {
         let mut hosts = t.clone();
         hosts.limits.max_memory = Ceiling::Auto;
         let auto = Request { max_memory: Ceiling::Auto, ..request() };
-        for (t, req) in [(&t, request()), (&hosts, auto)] {
+        let bare = Request { threads: Threads::OFF, ..request() };
+        for (t, req) in [(&t, request()), (&hosts, auto), (&t, bare)] {
             let record = record_of(&req, "a", "10.232.0.130");
             let today = config_of(t, &req, "10.232.0.130", 60_600).unwrap();
             assert_eq!(render(t, &record, 60_600).unwrap(), today, "{:?}", req.max_memory);
             assert_eq!(request_of(&record).unwrap(), req);
             assert_eq!(record_of_config(&today, "a"), record);
             assert_eq!(render_kept(t, &record, &today).unwrap(), today, "a start changes nothing");
+            assert_eq!((today.threads, refreshed(t, &today).unwrap().threads), (req.threads, req.threads));
         }
+        // A record's threads, changed, reach the config its next start
+        // writes.
+        let record = record_of(&request(), "a", "10.232.0.130");
+        let kept = config_of(&t, &request(), "10.232.0.130", 60_600).unwrap();
+        let off = Record { threads: Threads::OFF, ..record };
+        assert_eq!(render_kept(&t, &off, &kept).unwrap().threads, Threads::OFF);
     }
 
     /// A record from when workspaces could be Ubuntu: a NixOS one renders

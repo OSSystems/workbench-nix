@@ -54,6 +54,37 @@ pub fn check_legacy_os(os: &str) -> Result<(), String> {
     }
 }
 
+/// Whether a workspace's T3 Code threads run in roots of their own, an
+/// Ubuntu each, or T3 Code's shell and agents run on the workspace's
+/// NixOS. On unless turned off, and on in a config or record written
+/// before it could be; JSON has it only when off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Threads(pub bool);
+
+impl Threads {
+    pub const ON: Threads = Threads(true);
+    pub const OFF: Threads = Threads(false);
+
+    #[must_use]
+    pub fn is_on(self) -> bool {
+        self.0
+    }
+
+    /// For `skip_serializing_if`: on is what nothing says.
+    #[allow(clippy::trivially_copy_pass_by_ref)]
+    #[must_use]
+    pub fn is_default(&self) -> bool {
+        self.0
+    }
+}
+
+impl Default for Threads {
+    fn default() -> Self {
+        Threads::ON
+    }
+}
+
 /// A workspace's state, as people see it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -187,6 +218,10 @@ pub struct Workspace {
     /// The node its disk is on: for admins.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub node: String,
+    /// Whether its T3 Code threads run in roots of their own, as its next
+    /// start has it.
+    #[serde(default, skip_serializing_if = "Threads::is_default")]
+    pub threads: Threads,
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)]

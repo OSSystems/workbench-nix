@@ -55,7 +55,8 @@ let
       export T3CODE_HOME=$HOME/.t3
       export T3CODE_AGENT_SLICE_MEMORY_POLICY=host-managed
     ''
-    # Its terminals and project scripts, in their thread's root.
+    # Its terminals and project scripts, in their thread's root; on the
+    # workspace's NixOS when its threads are off.
     + ''
       export SHELL=${wb.threadsDir}/bin/wb-shell
       export T3CODE_TERMINAL_SHELL=$SHELL
@@ -312,6 +313,18 @@ let
             starts.
           '';
         };
+        threads = mkOption {
+          type = types.bool;
+          default = true;
+          example = false;
+          description = ''
+            Whether its T3 Code threads run in roots of their own, each an
+            Ubuntu from `services.workbench.fleet.threads.base`. When false,
+            T3 Code's terminals, project scripts and agents run on the
+            workspace's NixOS. A change takes effect when the VM next
+            starts; threads already on its disk stay there.
+          '';
+        };
         owner = mkOption {
           type = types.str;
           example = "alice";
@@ -429,7 +442,7 @@ in
       "fleet"
       "threads"
       "enable"
-    ] "Every workspace's T3 Code threads run in roots of their own.")
+    ] "Each workspace's `threads` says whether its T3 Code threads run in roots of their own.")
   ];
 
   options.services.workbench.fleet = {

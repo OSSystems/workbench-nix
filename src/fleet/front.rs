@@ -197,6 +197,7 @@ impl Fleet {
         ws.ip.clone_from(&r.ip);
         ws.self_service = !r.declared;
         ws.node.clone_from(&r.node);
+        ws.threads = r.threads;
         ws.owner_left = left_marker(&self.state_root(), &r.name).exists();
         if !r.declared {
             // What the next start brings is the record's.
