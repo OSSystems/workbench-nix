@@ -60,4 +60,13 @@ assert config.environment.etc ? "wb/threads";
 assert
   config.environment.etc."t3code/policy.json".source
   == "/run/workspace/config/app/threads/t3code-policy.json";
+# Agents on the NixOS, where a workspace's threads are off.
+assert config.programs.nix-ld.enable;
+assert lib.all (p: lib.elem p config.programs.nix-ld.libraries) [
+  pkgs.zlib
+  pkgs.icu
+];
+assert config.services.envfs.enable;
+assert config.fileSystems."/usr/bin".fsType == "envfs";
+assert lib.hasInfix "nix shell nixpkgs#" config.environment.etc."claude-code/CLAUDE.md".text;
 pkgs.writeText "guest" (builtins.unsafeDiscardStringContext config.system.build.toplevel.drvPath)

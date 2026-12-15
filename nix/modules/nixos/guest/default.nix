@@ -124,6 +124,46 @@ in
     "t3code/policy.json".source = "${app}/threads/t3code-policy.json";
   };
 
+  # Agents on the workspace's NixOS, where its threads are off: prebuilt
+  # binaries, Python wheels and npm native modules find a loader and
+  # common libraries, and shebangs such as `#!/bin/bash` find their
+  # interpreter on the PATH. Thread roots have their own.
+  programs.nix-ld = {
+    enable = lib.mkDefault true;
+    # Added to the module's own: zlib, openssl, curl, systemd and more.
+    libraries = with pkgs; [
+      expat
+      glib
+      icu
+      krb5
+      libffi
+      libxcrypt
+      ncurses
+      sqlite
+    ];
+  };
+  services.envfs.enable = lib.mkDefault true;
+  # What Claude Code reads first, its managed memory on Linux: how this
+  # machine differs from the systems agents know. A thread's root has
+  # its own /etc, so only agents on the NixOS read it.
+  environment.etc."claude-code/CLAUDE.md".text = lib.mkDefault ''
+    # This machine is NixOS
+
+    - There is no apt, dnf or brew. Don't install packages into the system.
+    - A tool for a moment: `nix shell nixpkgs#<package> -c <command>`, or
+      `nix run nixpkgs#<package>`. Find a package by name with
+      `nix search nixpkgs <name>`.
+    - A project's environment: its flake's devShell, `nix develop`, or its
+      shell.nix, `nix-shell`.
+    - Which package has a file: `nix-locate <path>` if it is installed;
+      otherwise ask.
+    - Never search /nix/store with `find`, and never write a /nix/store
+      path into a file: they change with every build.
+    - The system is declarative: a change goes in the owner's NixOS
+      configuration, /etc/nixos, and takes effect with `nixos-rebuild`.
+      Don't edit files in /etc.
+  '';
+
   # The host signs a host key for the workspace's address, and the keys of
   # the person it is for; the owner's keys from the Nix configuration work
   # as well.
