@@ -453,6 +453,8 @@ The side panel shows the selected workspace, in this order:
 - what waits for a restart;
 - Owner (admins);
 - Node (admins);
+- T3 threads: "Each in its own Ubuntu" or "Off · all NixOS". A workspace
+  without T3 Code shows it only when off.
 - Memory: a meter with a tick at the boot size. For an admin on a
   workspace made at run time, **Edit…** sits at its right. It opens the
   memory form in a dialog, or its page without JavaScript.
@@ -773,6 +775,7 @@ bar and the empty state. It leads to a page with one form:
 | Memory | the most the VM grows to, from the boot size up to `front.selfService.maxMemoryGiB`. Where that is `auto`: up to the largest node's, and `auto` too, which the form starts with. |
 | Disk | from 16 GiB up to `front.selfService.maxDiskGiB` |
 | Apps | checkboxes of `front.selfService.apps`, with those whose `default` is true checked. None is fine, and they can change later. |
+| T3 threads | "Each in its own Ubuntu", the default, or "Off · all NixOS": the request's `threads`. Off, T3 Code's shell and agents run on the workspace's NixOS; see [threads](../README.md#each-thread-its-own-packages). |
 | Node | Admins only. Every node, with its free memory, its workspaces' total maximum memory and its free disk, a closed one too. A closed, unreachable or other-build node is listed, says which, and can't be picked. The field starts on the node placement takes when the form loads: the open node with the most memory free. Anyone else's workspace goes where placement puts it. |
 
 The page says how many workspaces of their quota the person has left.
@@ -782,6 +785,7 @@ The page says how many workspaces of their quota the person has left.
 - a name outside the rule;
 - a quota already used;
 - limits beyond the front's;
+- T3 threads neither `on` nor `off`;
 - a node that is closed ("Node b is closed: it takes no new
   workspaces."), doesn't answer or is of another build.
 
