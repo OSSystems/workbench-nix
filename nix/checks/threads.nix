@@ -1,7 +1,9 @@
 # T3 threads in roots of their own: two threads install packages that
 # conflict, each sees its own across entries and a restart, commands
 # outside a thread run as they are, old threads go, and T3 Code runs its
-# shell and agents through wb-thread-exec.
+# shell and agents through wb-thread-exec. A workspace whose threads are
+# off runs them on its NixOS, where shebangs and binaries made for other
+# systems run.
 {
   pkgs,
   flake,
@@ -32,6 +34,15 @@ let
       echo ${name} > pkg/usr/share/wb-probe/which
       dpkg-deb --root-owner-group --build pkg $out
     '';
+  # A binary made for another system: its loader is /lib64's, and it
+  # finds zlib nowhere in the store.
+  foreign = pkgs.runCommand "wb-probe-foreign" { nativeBuildInputs = [ pkgs.patchelf ]; } ''
+    mkdir -p $out/bin
+    cp ${lib.getExe pkgs.pigz} $out/bin/wb-probe-foreign
+    chmod +w $out/bin/wb-probe-foreign
+    patchelf --set-interpreter /lib64/ld-linux-x86-64.so.2 --remove-rpath $out/bin/wb-probe-foreign
+  '';
+
   debs = pkgs.linkFarm "wb-probe-debs" [
     {
       name = "a.deb";
@@ -49,7 +60,7 @@ pkgs.testers.runNixOSTest {
   nodes.host = {
     imports = [ flake.nixosModules.default ];
     virtualisation = {
-      memorySize = 6144;
+      memorySize = 8192;
       cores = 4;
       diskSize = 30720;
     };
@@ -89,6 +100,16 @@ pkgs.testers.runNixOSTest {
           sshAuthorizedKeys = [ (builtins.readFile "${sshKey}/id.pub") ];
           extraPackages = [ debs ];
         };
+        workspaces.bob = {
+          node = "host";
+          owner = "bob";
+          ip = "10.232.0.11";
+          diskGiB = 16;
+          cpus = 2;
+          sshAuthorizedKeys = [ (builtins.readFile "${sshKey}/id.pub") ];
+          extraPackages = [ foreign ];
+          threads = false;
+        };
       };
     };
   };
@@ -105,20 +126,25 @@ pkgs.testers.runNixOSTest {
     host.succeed("test -c /dev/kvm || (echo 'this test needs nested KVM' >&2; false)")
     host.succeed("install -m 0600 ${sshKey}/id /root/id")
 
-    def guest(cmd, check=True):
+    def guest(cmd, check=True, at="alice@10.232.0.10"):
         run = host.succeed if check else host.fail
-        return run(f"ssh -n {ssh_opts} alice@10.232.0.10 {shlex.quote(cmd)}")
+        return run(f"ssh -n {ssh_opts} {at} {shlex.quote(cmd)}")
+
+    def bob(cmd, check=True):
+        return guest(cmd, check, "bob@10.232.0.11")
 
     def thread(id, cmd, check=True):
         return guest(f"T3CODE_THREAD_ID={id} {exec_} bash -c {shlex.quote(cmd)}", check)
 
     # The guest copies the app's closure first.
-    def booted():
-        host.wait_until_succeeds(f"ssh {ssh_opts} alice@10.232.0.10 true", timeout=900)
-        guest("timeout 900 sh -c 'until systemctl is-active workspace-agent.service workspace-app-t3code.service; do sleep 5; done'")
+    def booted(at="alice@10.232.0.10"):
+        host.wait_until_succeeds(f"ssh {ssh_opts} {at} true", timeout=900)
+        guest("timeout 900 sh -c 'until systemctl is-active workspace-agent.service workspace-app-t3code.service; do sleep 5; done'", at=at)
 
     host.wait_for_unit("workbench@alice.service")
+    host.wait_for_unit("workbench@bob.service")
     booted()
+    booted("bob@10.232.0.11")
 
     with subtest("two threads install packages that conflict, each its own"):
         guest("test -e /etc/wb/threads")
@@ -201,5 +227,32 @@ pkgs.testers.runNixOSTest {
         path = shlex.quote(env["PATH"])
         for agent in ["claude", "codex"]:
             guest(f"T3CODE_THREAD_ID=a PATH={path} {threads}/wb-{agent} --version")
+
+    with subtest("without threads, T3 Code runs its shell and agents on the workspace's NixOS"):
+        bob("grep -q '\"threads\": false' /run/workspace/config/workspace.json")
+        pid = bob("systemctl show -P MainPID workspace-app-t3code.service").strip()
+        env = dict(
+            line.split("=", 1)
+            for line in bob(f"sudo cat /proc/{pid}/environ | tr '\\0' '\\n'").splitlines()
+            if "=" in line
+        )
+        assert env["SHELL"] == f"{threads}/wb-shell", env["SHELL"]
+        on_nixos = "test -e /etc/NIXOS && grep -qx ID=nixos /etc/os-release && ! command -v apt-get"
+        bob(f"T3CODE_THREAD_ID=a {exec_} sh -c {shlex.quote(on_nixos)}")
+        # The owner's own login shell, as in a terminal of theirs.
+        login = bob("getent passwd $(id -u) | cut -d: -f7").strip()
+        assert bob(f"T3CODE_THREAD_ID=a {threads}/wb-shell -c 'echo $0'").strip() == login
+        bob(f"T3CODE_THREAD_ID=a {threads}/wb-shell -c {shlex.quote(on_nixos)}")
+        path = shlex.quote(env["PATH"])
+        for agent in ["claude", "codex"]:
+            bob(f"T3CODE_THREAD_ID=a PATH={path} {threads}/wb-{agent} --version")
+        bob("sudo test ! -e /var/lib/wb/threads")
+        bob("test -f /etc/claude-code/CLAUDE.md")
+
+    with subtest("without threads, shebangs and binaries made for other systems run"):
+        bob("printf '#!/bin/bash\\necho \"$BASH_VERSION\"\\n' > /tmp/script && chmod +x /tmp/script")
+        assert bob(f"T3CODE_THREAD_ID=a {threads}/wb-shell -c /tmp/script").strip() != ""
+        foreign = "/run/workspace/config/app/sw/bin/wb-probe-foreign"
+        assert bob(f"echo hi | {foreign} -c | {foreign} -dc").strip() == "hi"
   '';
 }

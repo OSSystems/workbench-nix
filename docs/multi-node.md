@@ -458,6 +458,10 @@ This section lists what this crate reads and runs, for the `fleet`,
 `front` and `node` modules. A host on its own, a front and its one node,
 has both settings files. JSON files are read with unknown fields refused.
 
+A config, request or record has `threads: false` for a workspace whose
+T3 Code threads are off, and nothing when they are on. One written before
+the field existed has them on.
+
 A config or record written when workspaces could be Ubuntu has `os`.
 That field is read and never written again. An `os` other than `nixos`
 is refused, so that workspace never starts. Its record still lists, and
@@ -621,6 +625,8 @@ because the front gives the secrets and the host key at every start.
   "environmentFiles": ["/run/secrets/llm.env"]
 }
 ```
+
+A workspace with `threads = false` has `"threads": false` too.
 
 `<stateDir>` on the front holds:
 

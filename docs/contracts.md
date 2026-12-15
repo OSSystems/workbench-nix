@@ -50,6 +50,7 @@ from it.
 | `controlPort` | The vsock port on the host that the agent reports memory to. |
 | `agentPort` | The vsock port the agent listens on for the host. |
 | `apps` | The apps the VM boots with: each one's `id`, `name`, `port` and `url`. An app with no address, which people reach from a terminal, has no `port` or `url`. An app whose `serve` starts what it runs and ends has `oneshot`. Its bundle is `config/apps/<id>`. |
+| `threads` | `false` when the workspace's T3 Code threads are off; absent when they are on. A guest that doesn't know it runs them in roots of their own. |
 
 ## The shares
 
@@ -95,7 +96,7 @@ The config share's `app/threads` holds:
 
 | Path | What |
 |---|---|
-| `bin/wb-thread-exec` | Runs a command in the root of the T3 thread in `T3CODE_THREAD_ID`; without one, runs it as it is. |
+| `bin/wb-thread-exec` | Runs a command in the root of the T3 thread in `T3CODE_THREAD_ID`; without one, or when `workspace.json` has `threads: false`, runs it as it is. |
 | `bin/wb-shell` | `wb-thread-exec --shell`: the caller's login shell, as the accounts of the root it runs in say. T3 Code's `SHELL` and `T3CODE_TERMINAL_SHELL`. |
 | `bin/wb-claude`, `bin/wb-codex` | `claude` and `codex`, from the `PATH`, through `wb-thread-exec`. |
 | `t3code-policy.json` | T3 Code's managed policy: those two as its agents' `binaryPath`, unlocked. |
@@ -112,6 +113,12 @@ The config share's `app/threads` holds:
   `/run/workspace/config/app/threads/t3code-policy.json`. When a host no
   longer shares `threads`, the link leads nowhere, and T3 Code takes that
   as no policy.
+
+A workspace with threads off has the same `app/threads`, sudo rule, marker
+and policy. `wb-thread-exec` reads `threads: false` from `workspace.json`
+and runs every command as it is, so `wb-shell` is the caller's NixOS login
+shell and `wb-claude` and `wb-codex` run on the NixOS. Nothing goes under
+`/var/lib/wb` or `/run/wb`.
 
 The guest keeps the rest:
 

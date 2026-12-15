@@ -390,12 +390,18 @@ At every boot, the module:
 - lets `wheel` run `wb-thread-exec` as root, writes `/etc/wb/threads` and
   links `/etc/t3code/policy.json` to the host's, for
   [T3 Code's threads](#each-thread-its-own-packages);
+- for agents on the NixOS itself, enables nix-ld (prebuilt binaries,
+  Python wheels, npm native modules) and envfs (shebangs such as
+  `#!/bin/bash`), and writes `/etc/claude-code/CLAUDE.md`, Claude Code's
+  managed memory, which tells agents the machine is NixOS: no apt, a tool
+  for a moment from `nix shell`, a project's environment from its devShell,
+  system changes in the owner's configuration;
 - leaves the guest firewall off, enables flakes, and lets `wheel` use sudo
   without a password.
 
 The settings the module marks as defaults are the owner's to override: the
-firewall, sudo, SSH passwords and the boot loader timeout. The host relies
-on the rest.
+firewall, sudo, SSH passwords, the boot loader timeout, nix-ld, envfs and
+`/etc/claude-code/CLAUDE.md`. The host relies on the rest.
 
 ### What the owner must keep
 
@@ -431,7 +437,7 @@ host. It changes with care, so a guest a few releases behind keeps working.
 
 | Path in the guest | What |
 |---|---|
-| `/run/workspace/config/workspace.json` | `name`, `owner`, `url`, `ip`, `gateway`, `nameservers`, `appPort`, `controlPort`, `agentPort`, `apps` |
+| `/run/workspace/config/workspace.json` | `name`, `owner`, `url`, `ip`, `gateway`, `nameservers`, `appPort`, `controlPort`, `agentPort`, `apps`, and `threads: false` when the workspace's threads are off |
 | `/run/workspace/config/app` | The packages: `sw/bin` holds `extraPackages` and the apps' packages; `bin/workspace-agent` starts the agent |
 | `/run/workspace/config/app/threads` | `wb-thread-exec`, the shell and agents T3 Code runs through it, and T3 Code's policy |
 | `/run/workspace/config/agent` | The agent, `bin/workspace-agent`, the host's workbench |
@@ -598,8 +604,26 @@ the owner's home is everyone's.
 
 Threads keep packages apart, not people: the VM is still the boundary.
 Threads share the guest's network, processes and memory, so T3 Code still
-finds their servers, caps their agents and stops them. Threads are always
-on; `fleet.threads.enable` is gone.
+finds their servers, caps their agents and stops them.
+
+Threads are on by default. A workspace's `threads = false` turns them off:
+the workspace is all NixOS. `wb-thread-exec` then runs every command as it
+is, so T3 Code's terminals and project scripts run in the owner's NixOS
+login shell, and its agents on the NixOS, where nix-ld, envfs and
+`/etc/claude-code/CLAUDE.md` help them. A declared workspace has it in
+its Nix configuration, one made at run time in its request
+(`"threads": false`). The front's record and the workspace's config keep
+it, a move too, and `workspace.json` tells the guest. A change
+takes effect when the workspace next starts; threads already on its disk
+stay there, unused, until it is turned on again. The host shares
+`wb-thread-exec`, so any guest honours the switch; nix-ld, envfs and
+`CLAUDE.md` come with the owner's next rebuild with a newer `workbench`
+input. `fleet.threads.enable`, which set threads for the whole fleet, is
+gone.
+
+```nix
+services.workbench.fleet.workspaces.alice.threads = false;
+```
 
 In a thread's root, the base's own accounts stay and the owner joins them:
 
@@ -615,7 +639,7 @@ accounts name. T3 Code's `claude` and `codex` go through `wb-claude` and
 `wb-codex`. T3 Code's managed policy, `/etc/t3code/policy.json`, points it
 at them, and its settings say "Managed by workbench".
 
-Not everything T3 Code runs is in a thread:
+In a workspace with threads, not everything T3 Code runs is in a thread:
 
 - Cursor, OpenCode and Grok run on the NixOS guest itself, without apt.
   T3 Code 0.1.11 runs Cursor in its own process (`@cursor/sdk`), OpenCode
