@@ -364,6 +364,27 @@ reaches without single sign-on. Each endpoint checks what it is given:
 | `POST /connect/cert` | the credential |
 | `GET /connect/ssh/<ws>` | the credential, the owner rule and that the VM runs |
 
+### Git accounts
+
+`/forges`, from the user's menu, lists the fleet's forges, such as
+GitHub. Each shows Connect, or the person's login there with Disconnect.
+
+- Connect sends the person to sign in at the forge, with a state the UI
+  keeps in memory: it works once, for 10 minutes, for them.
+- The forge sends them back to `/forges/<forge>/callback` with a code.
+  The UI writes it in a request and runs `workbench-forge@<person>`, which
+  exchanges it as root. The UI never holds a token.
+- Disconnect runs the same unit, which deletes the link and revokes the
+  App's grant.
+
+A forge with `required`, the default, comes first. Until the person
+connects it, New workspace, the list and an app's open page show it with
+Connect, which comes back to where they were. Create, Open and the links
+for another device or the desktop app are refused until then.
+
+git in the person's workspaces then signs in with it; see
+[contracts.md](contracts.md#forge-credentials).
+
 ### Devices
 
 `/devices`, from the user's menu, and the Connect page list the person's
@@ -401,6 +422,7 @@ https://<domain>/?w=<ws>             Workspaces, with <ws> in the side panel
 https://<domain>/w/<ws>/open/<app>   Open <app> of <ws>
 https://<domain>/w/<ws>/connect/<app>   Connect to <app> of <ws>, from a terminal
 https://<domain>/devices             The person's devices
+https://<domain>/forges              The person's Git accounts
 https://<domain>/w/<ws>/apps         The apps of a workspace made at run time
 https://<domain>/w/<ws>/memory       The memory of a workspace made at run time
 https://<domain>/w/<ws>/console      Serial console
@@ -1002,6 +1024,7 @@ don't stop them. The `Origin` check does.
 | Quota | `<stateDir>/self-service/quotas/quotas.json`, written in place |
 | Open | `Fleet::open_link`: the node's `POST /workspaces/<ws>/open-link`, the agent's `open-link` over vsock, 90 s |
 | Connect | a code in memory; `devices.json`; `ssh-keygen -s` with the user CA; a TCP connection to `<ip>:22` |
+| Git accounts | a sign-in state in memory; the request file, `systemctl start workbench-forge@<person>`, which exchanges the forge's code or disconnects, as root; `<stateDir>/forges/<forge>/<person>.account.json` |
 | Console | `Fleet::console`: the node's console WebSocket, relayed |
 | Access check, tunnel | `Fleet::config`, the registry: the owner, the address and the apps |
 | Host | `Fleet::nodes_view`, and the list |
@@ -1062,6 +1085,11 @@ when loaded.
 | `GET` | `/api/connect` | server function: `ws`, `app`; a new code and the viewer's devices |
 | `GET` | `/devices` | the viewer's devices |
 | `POST` | `/api/revoke-device` | server function: `id`, `back`; `303` to `back` |
+| `GET` | `/forges` | the viewer's Git accounts; `?error=<why>&forge=<id>` says why a connection failed |
+| `GET` | `/api/forges` | server function: the fleet's forges, and as whom the viewer connected each |
+| `GET` | `/forges/<forge>/connect` | `303` to the forge's sign-in, with a state that works once, for 10 minutes, for the viewer; `?back=` is the UI's page to come back to |
+| `GET` | `/forges/<forge>/callback` | where the forge sends the viewer back: their code goes to `workbench-forge@<person>`; `303` to `back`, or `/forges` |
+| `POST` | `/api/disconnect-forge` | server function: `forge`; `303` to `/forges` |
 | `GET` | `/authz` | on `authz.sock` only, for nginx |
 | `GET` | `/connect/install.sh`, `/connect/bin/<file>` | without SSO: the script that sets a computer up, and `workbench-connect` |
 | `POST` | `/connect/pair` | without SSO, on `connect.sock`: `{"code", "label"}` for `{"credential", "user", "domain", "hostCa", "expires"}` |

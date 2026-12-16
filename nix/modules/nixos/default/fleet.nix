@@ -517,6 +517,56 @@ in
         '';
       };
     };
+    forges.github = mkOption {
+      type = types.nullOr (
+        types.submodule {
+          options = {
+            name = mkOption {
+              type = types.str;
+              default = "GitHub";
+              description = "Its name, as people read it.";
+            };
+            url = mkOption {
+              type = types.str;
+              default = "https://github.com";
+              description = "Where people and git reach it.";
+            };
+            apiUrl = mkOption {
+              type = types.str;
+              default = "https://api.github.com";
+              description = "Its API.";
+            };
+            clientId = mkOption {
+              type = types.str;
+              example = "Iv23liAbCdEfGh";
+              description = "The GitHub App's client ID.";
+            };
+            clientSecretFile = mkOption {
+              type = types.str;
+              example = "/run/secrets/workbench-github";
+              description = "File on the front with the App's client secret, which root reads. Kept out of the Nix store.";
+            };
+            slug = mkOption {
+              type = types.str;
+              example = "acme-workbench";
+              description = "The App's slug, as in `https://github.com/apps/<slug>`.";
+            };
+            required = mkOption {
+              type = types.bool;
+              default = true;
+              description = "Whether a person connects GitHub before making a workspace or opening an app of one.";
+            };
+          };
+        }
+      );
+      default = null;
+      description = ''
+        The fleet's GitHub App. Each person connects GitHub once, at
+        `/forges` in the web UI. git in their workspaces then asks the host
+        for their token, which the front keeps and refreshes, and SSH URLs of
+        GitHub go over HTTPS. See `docs/contracts.md`.
+      '';
+    };
     environment = mkOption {
       type = types.attrsOf types.str;
       default = { };

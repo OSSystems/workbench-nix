@@ -150,6 +150,8 @@ enum SelfServiceCommand {
     Destroy { workspace: String },
     /// Move a workspace to another node, or pick up its move
     Move { workspace: String },
+    /// Connect the forge the web UI asked for to a person, or disconnect it
+    Forge { person: String },
     /// Stop the workspaces of owners who left
     Reconcile,
 }
@@ -256,6 +258,7 @@ fn run(args: Args) -> anyhow::Result<()> {
                     SelfServiceCommand::Apps { workspace } => fleet.apps(&workspace).await,
                     SelfServiceCommand::Memory { workspace } => fleet.memory(&workspace).await,
                     SelfServiceCommand::Move { workspace } => fleet.move_workspace(&workspace).await,
+                    SelfServiceCommand::Forge { person } => fleet.forge(&person).await,
                     SelfServiceCommand::Reconcile => fleet.reconcile().await,
                 }
             })

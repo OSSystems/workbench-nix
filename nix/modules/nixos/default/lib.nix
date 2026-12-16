@@ -44,6 +44,7 @@ rec {
   reserved = [
     "closed"
     "configs"
+    "forges"
     "registry"
     "self-service"
     "ssh"
@@ -229,6 +230,9 @@ rec {
     EOF
     chmod +x $out/bin/workspace-agent
   '';
+
+  # The forges people connect, whose credentials git in a workspace asks for.
+  forges = lib.filterAttrs (_: f: f != null) fleet.forges;
 
   # An app's bundle, which the guest finds at config/apps/<id>: its
   # `bin/serve`, and `bin/open-link` if it signs browsers in.

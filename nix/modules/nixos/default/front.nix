@@ -50,6 +50,17 @@ let
       defaultApps = lib.filter (id: fleet.apps.${id}.default) wb.appIds;
       nativeClients = lib.filterAttrs (_: c: c != null) (lib.mapAttrs (_: a: a.nativeClients) fleet.apps);
       ssh = wb.sshCa;
+      forges = lib.mapAttrs (_: f: {
+        inherit (f)
+          name
+          url
+          apiUrl
+          clientId
+          clientSecretFile
+          slug
+          required
+          ;
+      }) wb.forges;
     }
     # Its API on WireGuard, for the nodes on other machines.
     // lib.optionalAttrs (remote != { }) {
@@ -458,6 +469,8 @@ in
         "d ${stateDir}/self-service 0755 root root -"
         "d ${stateDir}/self-service/requests 0750 workbench-web workbench-web -"
         "d ${stateDir}/self-service/results 0755 root root -"
+        # Root's: each person's tokens, and who they are, which the UI reads.
+        "d ${stateDir}/forges 0755 root root -"
         "d ${wb.secretsRoot} 0700 root root -"
       ]
       ++ lib.optional ss.enable "d ${stateDir}/self-service/quotas 0755 workbench-web workbench-web -"
@@ -666,6 +679,12 @@ in
         };
       };
     }
+    // lib.optionalAttrs (wb.forges != { }) {
+      "workbench-forge@" = selfServiceUnit "Connect or disconnect a forge of %i" [
+        "forge"
+        "%i"
+      ];
+    }
     // lib.optionalAttrs ss.enable {
       "workbench-create@" = selfServiceUnit "Make workspace %i" [
         "create"
@@ -696,7 +715,8 @@ in
     };
 
     # Make, change, move and destroy workspaces made at run time, and
-    # nothing else: the nodes start, stop and restart them.
+    # connect people's forges, and nothing else: the nodes start, stop and
+    # restart them.
     security.polkit.enable = true;
     security.polkit.extraConfig = ''
       polkit.addRule(function(action, subject) {
@@ -705,6 +725,11 @@ in
           if (/^workbench-move@[a-z][a-z0-9-]*\.service$/.test(unit) && verb == "start") {
             return polkit.Result.YES;
           }
+          ${lib.optionalString (wb.forges != { }) ''
+            if (/^workbench-forge@[a-z_][a-z0-9_.-]*\.service$/.test(unit) && verb == "start") {
+              return polkit.Result.YES;
+            }
+          ''}
           ${lib.optionalString ss.enable ''
             if (/^workbench-(create|destroy|apps|memory)@[a-z][a-z0-9-]*\.service$/.test(unit) && verb == "start") {
               return polkit.Result.YES;

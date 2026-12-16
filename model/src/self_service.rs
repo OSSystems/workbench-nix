@@ -31,7 +31,7 @@ const SSH_KEY_TYPES: [&str; 7] = [
 
 /// Names the host keeps for its own directories in its state directory,
 /// where a workspace's would be: `<stateDir>/<name>`.
-pub const RESERVED: [&str; 5] = ["closed", "configs", "registry", "self-service", "ssh"];
+pub const RESERVED: [&str; 6] = ["closed", "configs", "forges", "registry", "self-service", "ssh"];
 
 /// Whether a workspace may not have `name`, which the host keeps.
 #[must_use]
@@ -292,6 +292,9 @@ pub struct NewView {
     /// preselected; empty for none.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub node: String,
+    /// The forges the viewer connects before making one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub forges: Vec<crate::forges::ForgeRow>,
 }
 
 /// A person on the host page's quotas.

@@ -1,6 +1,6 @@
 //! What the front's units do, as root, through the registry and the nodes:
-//! `workbench self-service create`, `destroy`, `apps`, `memory` and
-//! `reconcile` on a front, `workbench front setup` at boot and after a
+//! `workbench self-service create`, `destroy`, `apps`, `memory`, `forge`
+//! and `reconcile` on a front, `workbench front setup` at boot and after a
 //! deploy, `workbench forget` and `workbench front import`. The web UI
 //! writes the requests and starts the units.
 
@@ -13,9 +13,10 @@ use anyhow::{Context, bail, ensure};
 use vmkit::hostutil;
 use vmkit::memory::{GIB, MIB};
 use workbench_model::fleet::{MakeRequest, Record};
+use workbench_model::forges::ForgeRequest;
 use workbench_model::memory::Ceiling;
 use workbench_model::self_service::{AppsRequest, Limits, MemoryRequest, is_reserved, quota_of};
-use workbench_model::{State as WsState, Verb, is_workspace_name};
+use workbench_model::{State as WsState, Verb, is_user_name, is_workspace_name};
 
 use super::FrontSelfService;
 use super::client::CallError;
@@ -232,6 +233,28 @@ impl Fleet {
             self.registry.put(&Record { max_memory: req.max_memory, ..r })
         };
         reporting(&outcome, Some(&request), "The front couldn't change it", false, work).await
+    }
+
+    /// `workbench self-service forge <person>` on a front: links the
+    /// person to the forge the web UI's request names, with the code they
+    /// brought back from it, or unlinks them.
+    pub async fn forge(&self, person: &str) -> anyhow::Result<()> {
+        ensure!(is_user_name(person), "invalid user name {person:?}");
+        let paths = self.paths();
+        let (outcome, request) = (paths.forge_outcome(person), paths.forge_request(person));
+        let work = async {
+            let raw = read_theirs(&request).context("the request")?;
+            let req: ForgeRequest = serde_json::from_slice(&raw).context("the request")?;
+            let forge = self.settings.forges.get(&req.forge).with_context(|| format!("no forge {:?}", req.forge))?;
+            let now = jiff::Timestamp::now();
+            if req.disconnect {
+                self.links().disconnect(forge, &req.forge, person, now).await
+            } else {
+                let back = self.forge_callback(&req.forge);
+                self.links().connect(forge, &req.forge, person, &req.code, &back, now).await.map(|_| ())
+            }
+        };
+        reporting(&outcome, Some(&request), "The front couldn't do it", false, work).await
     }
 
     /// `workbench self-service reconcile` on a front: stops, through their

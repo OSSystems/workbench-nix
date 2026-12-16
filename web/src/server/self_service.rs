@@ -125,6 +125,7 @@ impl AppState {
             limits,
             nodes,
             node,
+            forges: self.missing_forges(&viewer.name),
         })
     }
 
@@ -142,6 +143,9 @@ impl AppState {
             see_other(&form.back(msg));
             Err(ServerFnError::new(msg))
         };
+        if let Some(why) = self.forges_first(&viewer.name) {
+            return refused(&why);
+        }
         let keys = match parse_ssh_keys(&form.ssh_keys) {
             Ok(k) => k,
             Err(e) => return refused(&e),

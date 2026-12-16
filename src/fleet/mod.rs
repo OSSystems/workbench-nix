@@ -284,6 +284,9 @@ pub struct FrontSettings {
     /// By app: its own clients, which can't sign on.
     #[serde(default)]
     pub native_clients: BTreeMap<String, NativeClients>,
+    /// By id: the forges whose credentials git in a workspace asks for.
+    #[serde(default)]
+    pub forges: BTreeMap<String, crate::forge::Forge>,
 }
 
 /// An app's own clients, such as a desktop or phone app, which can't sign
@@ -423,6 +426,22 @@ impl FrontSettings {
             );
             clients.validate(app)?;
         }
+        let mut hosts = BTreeSet::new();
+        for (id, f) in &self.forges {
+            ensure!(crate::forge::is_forge_id(id), "invalid forge id {id:?}");
+            crate::forge::https::check_url(&f.url).with_context(|| format!("forge {id}: url"))?;
+            crate::forge::https::check_url(&f.api_url).with_context(|| format!("forge {id}: apiUrl"))?;
+            let host = f.host().with_context(|| format!("forge {id}: no host in {:?}", f.url))?;
+            ensure!(hosts.insert(host), "forge {id}: its host is another forge's");
+            ensure!(!f.name.trim().is_empty() && !f.name.contains(char::is_control), "forge {id}: invalid name");
+            ensure!(crate::forge::github::is_token(&f.client_id), "forge {id}: invalid clientId");
+            ensure!(is_clean_path(&f.client_secret_file), "forge {id}: clientSecretFile must be a clean absolute path");
+            ensure!(
+                !f.slug.is_empty() && f.slug.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'),
+                "forge {id}: invalid slug {:?}",
+                f.slug
+            );
+        }
         if !self.ssh.is_empty() {
             for path in [&self.ssh.keygen, &self.ssh.host_ca, &self.ssh.user_ca, &self.ssh.host_keys] {
                 ensure!(is_clean_path(path), "ssh: {path:?} must be a clean absolute path");
@@ -557,6 +576,7 @@ pub(crate) mod tests {
                 owner_command: String::new(),
             }),
             native_clients: BTreeMap::new(),
+            forges: BTreeMap::new(),
         }
     }
 

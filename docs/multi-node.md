@@ -488,8 +488,8 @@ sides must have the same build, or the request is refused with `409`.
   no new build.
 
 Workspace names the host keeps for its own directories in its state
-directory are refused: `closed`, `configs`, `registry`, `self-service`
-and `ssh`. The fleet's assertions refuse them for declared workspaces
+directory are refused: `closed`, `configs`, `forges`, `registry`,
+`self-service` and `ssh`. The fleet's assertions refuse them for declared workspaces
 too.
 
 ### On a node
@@ -631,6 +631,7 @@ because the front gives the secrets and the host key at every start.
 | `.left/<ws>` | |
 | `self-service/` | the requests, the outcomes and the quotas, `requests/<ws>.move.json` and `results/<ws>.move.json` among them |
 | `ssh/` | root's |
+| `forges/<forge>/` | root's: each person's link, `<person>.json`, `0600`, and `<person>.account.json`, `0644`, which `workbench-web` reads |
 
 The secrets directories (`<secretsRoot>/<ws>`, `0700`) are root's too.
 
@@ -640,6 +641,7 @@ The secrets directories (`<secretsRoot>/<ws>`, `0700`) are root's too.
 | `workbench-front-setup.service` | `workbench front setup` | oneshot, at boot and on every deploy that changes the settings or a declared record: cleans up, makes records of the local node's configs made at run time that the registry lacks, follows the declared workspaces' nodes and addresses, and forgets those Nix removed once their node has them no more |
 | `workbench-create@`, `-destroy@`, `-apps@`, `-memory@` | `workbench self-service create %i`, and `destroy`, `apps`, `memory` | through the registry and the nodes; polkit lets `workbench-web` start them |
 | `workbench-move@<ws>.service` | `workbench self-service move %i` | oneshot, `TimeoutStartSec=infinity`; polkit lets `workbench-web` start it |
+| `workbench-forge@<person>.service` | `workbench self-service forge %i` | with a forge in the fleet: connects or disconnects one of the person's, as the request says; polkit lets `workbench-web` start it |
 | `workbench-self-service-reconcile` | `workbench self-service reconcile` | the timer |
 
 Commands on the front, as root:

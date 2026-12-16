@@ -139,7 +139,7 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 /// `n` random bytes, in hex.
-fn random_hex(n: usize) -> anyhow::Result<String> {
+pub(crate) fn random_hex(n: usize) -> anyhow::Result<String> {
     let mut buf = vec![0; n];
     getrandom::fill(&mut buf).map_err(|e| anyhow::anyhow!("no randomness: {e}"))?;
     Ok(hex(&buf))

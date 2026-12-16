@@ -34,6 +34,7 @@ use super::http::{self, Peer, error};
 use super::registry::Registry;
 use super::{FrontSettings, is_closed};
 use crate::config::Config;
+use crate::forge::{self, links::Links};
 use crate::self_service::{Paths, Refused, left_marker, refuse};
 use crate::state::OpenLinkError;
 
@@ -323,6 +324,18 @@ impl Fleet {
         }
         r.check_os()?;
         self.answer(&r).await.map_err(|e| format!("{e:#}"))
+    }
+
+    /// Every person's links to the forges.
+    #[must_use]
+    pub fn links(&self) -> Links {
+        Links::new(&self.state_root())
+    }
+
+    /// Where forge `id` sends people back after they sign in.
+    #[must_use]
+    pub fn forge_callback(&self, id: &str) -> String {
+        forge::callback_url(&self.settings.scheme, &self.settings.domain, id)
     }
 
     async fn answer(&self, r: &Record) -> anyhow::Result<StartAnswer> {

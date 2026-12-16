@@ -11,6 +11,7 @@ pub mod cli;
 pub mod config;
 pub mod console;
 pub mod fleet;
+pub mod forge;
 pub mod launch;
 pub mod memoryd;
 pub mod self_service;

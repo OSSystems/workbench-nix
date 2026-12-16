@@ -191,6 +191,18 @@ impl Paths {
     pub fn move_outcome(&self, name: &str) -> PathBuf {
         self.dir().join("results").join(format!("{name}.move.json"))
     }
+
+    /// A request to connect a person's forge, or disconnect it, and how it
+    /// went: by person, not workspace.
+    #[must_use]
+    pub fn forge_request(&self, person: &str) -> PathBuf {
+        self.dir().join("requests").join(format!("{person}.forge.json"))
+    }
+
+    #[must_use]
+    pub fn forge_outcome(&self, person: &str) -> PathBuf {
+        self.dir().join("results").join(format!("{person}.forge.json"))
+    }
 }
 
 /// Takes an exclusive lock on `path`, made if missing, until dropped.
