@@ -121,6 +121,8 @@ The guest keeps the rest:
 | A thread's root, mounted once a boot | `/run/wb/threads/<thread>` |
 | A base's copy | `/var/lib/wb/bases/<name>` |
 | A base, mounted | `/run/wb/bases/<name>` |
+| A project's layer: its `upper`, `setup` and `base` | `/var/lib/wb/layers/<key>` |
+| A layer's build log, and `.failed` if its script failed | `/var/lib/wb/layers/<key>.log`, `<key>.failed` |
 
 A thread's root is an overlay of its base, with the guest's `/dev`,
 `/proc`, `/sys`, `/tmp`, `/home`, `/nix/store`, `/run/user` and
@@ -135,8 +137,37 @@ The base's own accounts stay, and the caller joins them:
 - `/etc/sudoers.d/90-workbench` gives them passwordless sudo;
 - a login shell the base lacks becomes `/bin/bash`.
 
+### A project's layer
+
+A repository may hold `.workbench/setup`, a script that prepares the system
+its project needs, such as `apt-get install` or a file in `/etc`:
+
+- A new thread whose first entry is inside the repository starts on the
+  layer the script builds. Its root is an overlay of its own `upper` on
+  the layer, on the base.
+- The repository is the nearest directory up from the caller's with a
+  `.git`. The caller opens the script, not root.
+- The key of a layer is the sha256 of the base's store path and the
+  script. An edited script or a new base makes a new layer; two
+  repositories with the same script share one.
+- The script runs once per key, as root, on the base alone, within 30
+  minutes. It sees `/dev`, `/proc`, `/sys`, a read-only `/nix/store`, an
+  empty `/tmp` and the guest's `resolv.conf` and `hosts`, but not `/home`
+  or the repository. Without a `#!`, `/bin/sh` runs it.
+- Threads that start together wait for one build. apt's lists and
+  archives, `/tmp` and the guest's files stay out of the layer, and the
+  layer never changes after.
+- A thread keeps its layer, recorded in its `layer`, for good. A thread
+  with no repository, no script, or one made before layers has none.
+- When the script fails, the thread starts with no layer and says so on
+  stderr. The key's `.failed` keeps the next threads from running it
+  again until someone removes it.
+- A layer goes when no thread is on it and none has started on it for 7
+  days.
+
 `wb-thread-exec` passes the caller's environment to its root half on a
-descriptor, because sudo would drop or rewrite some of it. The root half
+descriptor, because sudo would drop or rewrite some of it. The setup
+script goes on another. The root half
 then enters with `chroot` and `setpriv`: back to the caller's uid, gid and
 groups, in their directory, with `WB_THREAD` set to the thread.
 

@@ -1,7 +1,7 @@
 # T3 threads in roots of their own: two threads install packages that
-# conflict, each sees its own across entries and a restart, commands
-# outside a thread run as they are, old threads go, and T3 Code runs its
-# shell and agents through wb-thread-exec.
+# conflict, each sees its own across entries and a restart, project layers,
+# commands outside a thread run as they are, old threads go, and T3 Code
+# runs its shell and agents through wb-thread-exec.
 {
   pkgs,
   flake,
@@ -157,19 +157,89 @@ pkgs.testers.runNixOSTest {
         assert inside == outside, (inside, outside)
         guest(f"T3CODE_THREAD_ID= {exec_} test -e /etc/NIXOS")
 
-    with subtest("a thread keeps its root and its base across a restart"):
+    layers = "/var/lib/wb/layers"
+
+    def within(dir, id, cmd):
+        return guest(f"cd {dir} && T3CODE_THREAD_ID={id} {exec_} bash -c {shlex.quote(cmd)}")
+
+    def setup_script(dir, text):
+        guest(f"mkdir -p {dir}/.git {dir}/.workbench && printf '%s\\n' {shlex.quote(text)} > {dir}/.workbench/setup")
+
+    def layer_dirs():
+        return int(guest(f"sudo find {layers} -mindepth 1 -maxdepth 1 -type d | wc -l").strip())
+
+    def runs():
+        return int(guest(f"sudo sh -c 'cat {layers}/*.log' | grep -c '^ran$' || true").strip())
+
+    with subtest("a project's threads start on the layer its .workbench/setup builds, once"):
+        setup_script("~/proj", f"#!/bin/sh\necho ran\napt-get install -y {debs}/a.deb")
+        guest(
+            f"cd ~/proj/.workbench"
+            f" && {{ T3CODE_THREAD_ID=p1 {exec_} true & p1=$!; T3CODE_THREAD_ID=p2 {exec_} true & p2=$!; }}"
+            f" && wait $p1 && wait $p2"
+        )
+        for id in ["p1", "p2"]:
+            assert within("~/proj", id, "cat /usr/share/wb-probe/which").strip() == "a"
+        assert layer_dirs() == 1
+        assert runs() == 1
+        key = guest("sudo cat /var/lib/wb/threads/p1/layer").strip()
+        assert key == guest("sudo cat /var/lib/wb/threads/p2/layer").strip()
+        guest(f"sudo test ! -e {layers}/{key}/upper/var/lib/apt/lists")
+        guest(f"sudo test ! -e {layers}/{key}/upper/tmp/setup")
+        guest(f"sudo test ! -e {layers}/{key}/upper/home")
+        guest("test ! -e /usr/share/wb-probe")
+
+    with subtest("what a thread installs over its layer is its own"):
+        within("~/proj", "p2", f"sudo apt-get install -y {debs}/b.deb")
+        assert within("~/proj", "p2", "cat /usr/share/wb-probe/which").strip() == "b"
+        assert within("~/proj", "p1", "cat /usr/share/wb-probe/which").strip() == "a"
+
+    with subtest("an edited script makes a new layer, and the old threads keep theirs"):
+        setup_script("~/proj", f"#!/bin/sh\necho ran\napt-get install -y {debs}/b.deb")
+        assert within("~/proj", "p3", "cat /usr/share/wb-probe/which").strip() == "b"
+        assert within("~/proj", "p1", "cat /usr/share/wb-probe/which").strip() == "a"
+        assert layer_dirs() == 2
+        assert runs() == 2
+
+    with subtest("a script that fails leaves its threads with no layer, and isn't run again"):
+        setup_script("~/broken", "echo ran; exit 3")
+        within("~/broken", "f1", "! dpkg -s wb-probe-a 2>/dev/null")
+        within("~/broken", "f2", "! dpkg -s wb-probe-a 2>/dev/null")
+        assert runs() == 3
+        guest(f"sudo sh -c 'cat {layers}/*.log' | grep -q '^== exit 3$'")
+        assert layer_dirs() == 2
+        for id in ["f1", "f2"]:
+            assert guest(f"sudo cat /var/lib/wb/threads/{id}/layer").strip() == ""
+
+    with subtest("outside a repository, or in one with no script, a thread has no layer"):
+        guest("mkdir -p ~/plain/.git")
+        within("~/plain", "n1", "! dpkg -s wb-probe-a 2>/dev/null")
+        within("/tmp", "n2", "! dpkg -s wb-probe-a 2>/dev/null")
+        for id in ["n1", "n2"]:
+            assert guest(f"sudo cat /var/lib/wb/threads/{id}/layer").strip() == ""
+
+    with subtest("a thread keeps its root, its base and its layer across a restart"):
         base = guest("sudo cat /var/lib/wb/threads/a/base").strip()
         guest(f"sudo test -f /var/lib/wb/bases/{base.split('/')[-1]}")
         host.succeed("workbench restart alice")
         booted()
         assert thread("a", "cat /usr/share/wb-probe/which").strip() == "a"
         assert thread("b", "cat /usr/share/wb-probe/which").strip() == "b"
+        assert thread("p1", "cat /usr/share/wb-probe/which").strip() == "a"
+        assert thread("p3", "cat /usr/share/wb-probe/which").strip() == "b"
+        assert layer_dirs() == 2
 
     with subtest("threads not entered for 30 days go, with the bases no thread is on"):
         guest("sudo mkdir /var/lib/wb/threads/old /var/lib/wb/threads/recent")
         guest("sudo touch -d '31 days ago' /var/lib/wb/threads/old /var/lib/wb/threads/b")
         guest("sudo touch /var/lib/wb/bases/x-unused.sqfs")
+        guest(f"sudo mkdir -p {layers}/x-unused/upper && sudo touch {layers}/x-unused.log")
+        guest(f"sudo touch -d '8 days ago' {layers}/x-unused.lock {layers}/{key}.lock")
         thread("c", "true")
+        guest(f"sudo test ! -e {layers}/x-unused")
+        guest(f"sudo test ! -e {layers}/x-unused.log")
+        guest(f"sudo test ! -e {layers}/x-unused.lock")
+        guest(f"sudo test -d {layers}/{key}/upper")
         guest("sudo test ! -e /var/lib/wb/threads/old")
         guest("sudo test ! -e /var/lib/wb/bases/x-unused.sqfs")
         guest("sudo test -d /var/lib/wb/threads/recent")
