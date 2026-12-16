@@ -596,6 +596,11 @@ guest's `/home`, `/nix/store`, `/tmp`, `/proc`, `/sys`, `/dev`, `/run/user`
 and `/run/workspace`. What a thread installs is its own; what it writes in
 the owner's home is everyone's.
 
+A project can prepare its threads' system once: a `.workbench/setup` in its
+repository runs on the base the first time a thread starts there, and its
+next threads start on what it installed. See
+[the contracts](docs/contracts.md#a-projects-layer).
+
 Threads keep packages apart, not people: the VM is still the boundary.
 Threads share the guest's network, processes and memory, so T3 Code still
 finds their servers, caps their agents and stops them. Threads are always

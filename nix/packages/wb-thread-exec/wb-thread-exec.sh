@@ -42,15 +42,33 @@ if [ "${1-}" != --enter ]; then
   # The environment goes on a pipe: sudo would drop some of it, and
   # rewrite PATH and HOME.
   exec {env}< <(@env@ -0)
-  exec /run/wrappers/bin/sudo -n -C $((env + 1)) -- "$self" --enter "$env" "$id" "$PWD" "$@"
+  # The repo's .workbench/setup, opened as the caller.
+  script=-
+  if [ ! -e "$run/threads/$id.ready" ]; then
+    d=$PWD
+    while :; do
+      if [ -e "$d/.git" ]; then
+        if [ -f "$d/.workbench/setup" ]; then
+          exec {script}<"$d/.workbench/setup"
+        fi
+        break
+      fi
+      [ -n "$d" ] && [ "$d" != / ] || break
+      d=${d%/*}
+    done
+  fi
+  top=$env
+  [ "$script" = - ] || [ "$script" -lt "$top" ] || top=$script
+  exec /run/wrappers/bin/sudo -n -C $((top + 1)) -- "$self" --enter "$env" "$script" "$id" "$PWD" "$@"
 fi
 
 shift
-[ $# -ge 4 ] || die "usage: wb-thread-exec --enter FD THREAD DIRECTORY COMMAND [ARG]..."
-env=$1 id=$2 cwd=$3
-shift 3
+[ $# -ge 5 ] || die "usage: wb-thread-exec --enter FD FD|- THREAD DIRECTORY COMMAND [ARG]..."
+env=$1 script=$2 id=$3 cwd=$4
+shift 4
 [ "$EUID" = 0 ] && [ -n "${SUDO_UID-}" ] && [ -n "${SUDO_GID-}" ] || die "--enter is sudo's"
 [[ $env =~ ^[0-9]+$ ]] || die "$env: not a file descriptor"
+[[ $script =~ ^([0-9]+|-)$ ]] || die "$script: not a file descriptor"
 [[ $id =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]] || die "$id: not a thread"
 mapfile -d '' -t vars <&"$env"
 exec {env}<&-
@@ -60,6 +78,7 @@ umask 022
 dir=$state/threads/$id
 root=$run/threads/$id
 ready=$run/threads/$id.ready
+layers=$state/layers
 
 # T3 says nothing when it deletes a thread: one not entered for 30 days,
 # and not entered since the guest booted, goes, and so do the bases no
@@ -88,6 +107,104 @@ prune() {
     ! mountpoint -q "$run/bases/$name" || continue
     rm -f "$copy"
   done
+  # Layers unpinned and unused for 7 days.
+  used=" "
+  for old in "$state"/threads/*/layer; do
+    [ ! -e "$old" ] || used+="$(<"$old") "
+  done
+  for old in "$layers"/*.lock; do
+    [ -e "$old" ] || continue
+    name=${old##*/}
+    name=${name%.lock}
+    case "$used" in *" $name "*) continue ;; esac
+    [ -n "$(find "$old" -maxdepth 0 -mtime +7)" ] || continue
+    (
+      exec 9<"$old"
+      flock -n 9 || exit 0
+      rm -rf --one-file-system "${layers:?}/$name" "$layers/$name.new" \
+        "$layers/$name.log" "$layers/$name.failed"
+      rm -f "$old"
+    )
+  done
+}
+
+# Builds layer KEY once from script FILE on LOWER; clears key on failure.
+layer() {
+  local file=$2 pinned=$3 lower=$4 lock mnt new d rc=0
+  key=$1
+  mnt=$run/layers/$key
+  new=$layers/$key.new
+  # Retry if prune removed the lock meanwhile.
+  while :; do
+    exec {lock}>>"$layers/$key.lock"
+    flock "$lock"
+    [ "/proc/self/fd/$lock" -ef "$layers/$key.lock" ] && break
+    exec {lock}<&-
+  done
+  touch "$layers/$key.lock"
+  if [ -e "$layers/$key/upper" ]; then
+    exec {lock}<&-
+    return
+  fi
+  if [ -e "$layers/$key.failed" ]; then
+    echo "wb-thread-exec: .workbench/setup failed before, so this thread has no layer: see $layers/$key.log, and remove $layers/$key.failed to try it again" >&2
+    key=
+    exec {lock}<&-
+    return
+  fi
+
+  echo "wb-thread-exec: building the layer of .workbench/setup, once for its threads; log in $layers/$key.log" >&2
+  ! mountpoint -q "$mnt" || umount -R "$mnt"
+  rm -rf --one-file-system "$new"
+  mkdir -p "$new/upper" "$new/work" "$mnt"
+  mount -t overlay overlay -o "lowerdir=$lower,upperdir=$new/upper,workdir=$new/work" "$mnt"
+  mount --make-private "$mnt"
+  for d in dev proc sys nix/store; do
+    [ -d "/$d" ] || continue
+    mkdir -p "$mnt/$d"
+    mount --rbind "/$d" "$mnt/$d"
+    mount --make-rslave "$mnt/$d"
+  done
+  ! mountpoint -q "$mnt/nix/store" || mount -o remount,bind,ro "$mnt/nix/store"
+  mkdir -p "$mnt/tmp"
+  mount -t tmpfs -o mode=1777 tmpfs "$mnt/tmp"
+  for d in resolv.conf hosts; do
+    if [ -e "/etc/$d" ]; then
+      cp -L --remove-destination "/etc/$d" "$mnt/etc/"
+    fi
+  done
+  install -m 0755 "$file" "$mnt/tmp/setup"
+  {
+    echo "== $(date -Is) .workbench/setup, on $pinned"
+    if [ "$(head -c 2 "$file")" = "#!" ]; then
+      set -- /tmp/setup
+    else
+      set -- /bin/sh /tmp/setup
+    fi
+    timeout --kill-after=1m 30m chroot "$mnt" /usr/bin/env -i \
+      PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+      HOME=/root LANG=C.UTF-8 DEBIAN_FRONTEND=noninteractive \
+      "$@" </dev/null || rc=$?
+    echo "== exit $rc"
+  } >>"$layers/$key.log" 2>&1
+  umount -R "$mnt" || umount -R -l "$mnt"
+  rm -f "$new/upper/etc/resolv.conf" "$new/upper/etc/hosts"
+  rm -rf --one-file-system "$new/upper/var/lib/apt/lists" "$new/upper/var/cache/apt/archives" \
+    "$new/upper/nix" "$new/upper/tmp"
+  if [ "$rc" != 0 ]; then
+    rm -rf --one-file-system "$new"
+    touch "$layers/$key.failed"
+    echo "wb-thread-exec: .workbench/setup failed with $rc, so this thread has no layer: see $layers/$key.log" >&2
+    tail -n 20 "$layers/$key.log" >&2
+    key=
+    exec {lock}<&-
+    return
+  fi
+  rm -rf --one-file-system "$new/work"
+  cp "$file" "$new/setup"
+  echo "$pinned" >"$new/base"
+  mv "$new" "$layers/$key"
+  exec {lock}<&-
 }
 
 # Each step is undone by nothing but a reboot, and done again only if it
@@ -115,6 +232,23 @@ setup() {
     mount -t squashfs -o loop,ro,nodev "$state/bases/$name" "$lower"
   fi
   exec {bases}<&-
+
+  # Pinned at first setup.
+  key=
+  if [ -e "$dir/layer" ]; then
+    key=$(<"$dir/layer")
+  elif [ ! -e "$dir/base" ]; then
+    if [ "$script" != - ]; then
+      cat <&"$script" >"$dir/setup"
+      key=$({ echo "$pinned"; cat "$dir/setup"; } | sha256sum)
+      layer "${key%% *}" "$dir/setup" "$pinned" "$lower"
+    fi
+    echo "$key" >"$dir/layer"
+  fi
+  if [ -n "$key" ]; then
+    [ -d "$layers/$key/upper" ] || die "thread $id's layer, $layers/$key, is gone: remove $dir to start it over"
+    lower=$layers/$key/upper:$lower
+  fi
 
   mkdir -p "$dir/upper" "$dir/work" "$root"
   if ! mountpoint -q "$root"; then
@@ -177,7 +311,7 @@ inroot() {
   chroot "$root" /usr/bin/env PATH=/usr/sbin:/usr/bin:/sbin:/bin "$@"
 }
 
-mkdir -p "$state/threads" "$state/bases" "$run/threads" "$run/bases"
+mkdir -p "$state/threads" "$state/bases" "$layers" "$run/threads" "$run/bases" "$run/layers"
 chmod 0700 "$state"
 mkdir -p "$dir"
 exec {lock}<"$dir"
@@ -188,6 +322,7 @@ if [ ! -e "$ready" ]; then
 fi
 touch "$dir"
 exec {lock}<&-
+[ "$script" = - ] || exec {script}<&-
 
 if [ "$1" = --shell ]; then
   shift
