@@ -272,6 +272,7 @@ pub(super) fn settings(dir: &Path) -> FrontSettings {
             },
         )]
         .into(),
+        forges: std::collections::BTreeMap::new(),
     }
 }
 

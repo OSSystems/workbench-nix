@@ -132,6 +132,10 @@ enum Command {
         /// Workspace settings from the config share
         #[arg(long, default_value = "/run/workspace/config/workspace.json")]
         config: PathBuf,
+        /// The port on the guest's loopback where git reaches the fleet's
+        /// forges, through the host; 0 for none
+        #[arg(long, default_value_t = 0)]
+        git_port: u16,
     },
 }
 
@@ -150,6 +154,8 @@ enum SelfServiceCommand {
     Destroy { workspace: String },
     /// Move a workspace to another node, or pick up its move
     Move { workspace: String },
+    /// Connect the forge the web UI asked for to a person, or disconnect it
+    Forge { person: String },
     /// Stop the workspaces of owners who left
     Reconcile,
 }
@@ -246,7 +252,7 @@ fn run(args: Args) -> anyhow::Result<()> {
         }
         Command::Memory { status_file, behind, reserve_percent, reserve_min_gib } => rt()?
             .block_on(memoryd::run(memoryd::Options { dirs, status_file, behind, reserve_percent, reserve_min_gib })),
-        Command::GuestAgent { config } => rt()?.block_on(agent::run(&config)),
+        Command::GuestAgent { config, git_port } => rt()?.block_on(agent::run(&config, git_port)),
         Command::SelfService { command } => {
             let fleet = front()?;
             rt()?.block_on(async {
@@ -256,6 +262,7 @@ fn run(args: Args) -> anyhow::Result<()> {
                     SelfServiceCommand::Apps { workspace } => fleet.apps(&workspace).await,
                     SelfServiceCommand::Memory { workspace } => fleet.memory(&workspace).await,
                     SelfServiceCommand::Move { workspace } => fleet.move_workspace(&workspace).await,
+                    SelfServiceCommand::Forge { person } => fleet.forge(&person).await,
                     SelfServiceCommand::Reconcile => fleet.reconcile().await,
                 }
             })

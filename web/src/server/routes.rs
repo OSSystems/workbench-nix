@@ -21,7 +21,7 @@ use tower_http::set_header::SetResponseHeaderLayer;
 use workbench_model::apps::is_app_id;
 use workbench_model::{Viewer, is_workspace_name};
 
-use super::{AppState, authz, console, csp};
+use super::{AppState, authz, console, csp, forges};
 use crate::app::{App, asset, shell};
 
 /// The UI on `ui.sock`. `site` holds `assets/` and the WebAssembly in
@@ -52,6 +52,8 @@ pub fn ui_router(state: AppState, site: &Path) -> Router {
         .route("/api/{*name}", get(server_fn).post(server_fn))
         .route("/events", get(events))
         .route("/w/{ws}/console/socket", get(console::socket))
+        .route("/forges/{forge}/connect", get(forges::connect))
+        .route("/forges/{forge}/callback", get(forges::callback))
         .route("/denied", get(denied))
         .nest_service(
             "/assets",

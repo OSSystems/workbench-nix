@@ -63,6 +63,10 @@ pub struct Template {
     pub nameservers: Vec<String>,
     pub control_port: i64,
     pub agent_port: i64,
+    /// Where guests ask for forge credentials; none in a template from
+    /// before them.
+    #[serde(default)]
+    pub host_port: i64,
     pub cpus: i64,
     pub cloud_hypervisor: String,
     pub virtiofsd: String,
@@ -190,6 +194,18 @@ impl Paths {
     #[must_use]
     pub fn move_outcome(&self, name: &str) -> PathBuf {
         self.dir().join("results").join(format!("{name}.move.json"))
+    }
+
+    /// A request to connect a person's forge, or disconnect it, and how it
+    /// went: by person, not workspace.
+    #[must_use]
+    pub fn forge_request(&self, person: &str) -> PathBuf {
+        self.dir().join("requests").join(format!("{person}.forge.json"))
+    }
+
+    #[must_use]
+    pub fn forge_outcome(&self, person: &str) -> PathBuf {
+        self.dir().join("results").join(format!("{person}.forge.json"))
     }
 }
 
@@ -323,6 +339,7 @@ fn unchecked_config_of(t: &Template, r: &Request, ip: &str, uid: u32) -> anyhow:
         secrets_dir: format!("{}/{}", t.secrets_root, r.name),
         control_port: t.control_port,
         agent_port: t.agent_port,
+        host_port: t.host_port,
         socket_group: String::new(),
         self_service: true,
         uid,
@@ -940,6 +957,7 @@ pub(crate) mod tests {
             nameservers: vec!["1.1.1.1".into()],
             control_port: 5001,
             agent_port: 5002,
+            host_port: 5003,
             cpus: 0,
             cloud_hypervisor: "/nix/store/x-ch/bin/cloud-hypervisor".into(),
             virtiofsd: "/nix/store/x-virtiofsd/bin/virtiofsd".into(),

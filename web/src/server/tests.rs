@@ -164,6 +164,10 @@ impl Backend for Fake {
 
     fn run_unit<'a>(&'a self, unit: &'a str) -> BoxFuture<'a, anyhow::Result<()>> {
         self.units.lock().unwrap().push(unit.to_owned());
+        // The forge's unit is the front's own, against the test's forge.
+        if let Some(person) = unit.strip_prefix("workbench-forge@").and_then(|u| u.strip_suffix(".service")) {
+            return Box::pin(self.fleet.0.forge(person));
+        }
         let outcome = self.outcome.lock().unwrap().clone();
         let ran = ran_unit(self.paths.as_ref(), unit, outcome.as_ref());
         Box::pin(async move { ran })
@@ -1168,3 +1172,169 @@ fn assets_carry_the_build_version() {
 }
 
 mod front;
+
+/// A GitHub that gives out a token for one code, and names its owner
+/// `octocat`.
+async fn fake_github() -> String {
+    use axum::routing::{delete, get, post};
+    let app = axum::Router::new()
+        .route(
+            "/login/oauth/access_token",
+            post(|body: String| async move {
+                if body.contains("code=the-code") && body.contains("client_secret=s3cret") {
+                    axum::Json(
+                        serde_json::json!({"access_token": "ghu_1", "expires_in": 28800, "refresh_token": "ghr_1"}),
+                    )
+                } else {
+                    axum::Json(serde_json::json!({"error": "bad_verification_code"}))
+                }
+            }),
+        )
+        .route("/api/user", get(|| async { axum::Json(serde_json::json!({"login": "octocat"})) }))
+        .route("/api/applications/{client}/grant", delete(|| async { StatusCode::NO_CONTENT }));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    format!("http://{addr}")
+}
+
+/// Git accounts: a person connects GitHub by signing in there, with a
+/// state of their own that works once, and disconnects it.
+#[tokio::test]
+async fn git_accounts() {
+    let _turn = TURN.lock().await;
+    let url = fake_github().await;
+    let fake = Fake { fleet: with_github(&url), ..Fake::default() };
+    let units = fake.units.clone();
+    let s = state(fake);
+
+    let (code, _, body) = send(ui(&s), get("/forges", "alice")).await;
+    assert_eq!(code, StatusCode::OK);
+    assert!(body.contains("Not connected") && body.contains("action=\"/forges/github/connect\""), "{body}");
+
+    let state = sign_in(&s, &url, "alice").await;
+    assert_eq!(
+        come_back(&s, "bob", &format!("code=the-code&state={state}")).await,
+        "/forges?error=expired&forge=github"
+    );
+    let state = sign_in(&s, &url, "alice").await;
+    assert_eq!(
+        come_back(&s, "alice", &format!("error=access_denied&state={state}")).await,
+        "/forges?error=denied&forge=github"
+    );
+    assert!(units.lock().unwrap().is_empty(), "nothing asked of the front");
+    let state = sign_in(&s, &url, "alice").await;
+    assert_eq!(come_back(&s, "alice", &format!("code=wrong&state={state}")).await, "/forges?error=failed&forge=github");
+    let state = sign_in(&s, &url, "alice").await;
+    assert_eq!(come_back(&s, "alice", &format!("code=the-code&state={state}")).await, "/forges");
+    assert_eq!(
+        come_back(&s, "alice", &format!("code=the-code&state={state}")).await,
+        "/forges?error=expired&forge=github",
+        "once"
+    );
+    assert_eq!(*units.lock().unwrap(), ["workbench-forge@alice.service", "workbench-forge@alice.service"]);
+
+    let (_, _, body) = send(ui(&s), get("/forges", "alice")).await;
+    assert!(body.contains("octocat · Connected") && body.contains("Disconnect"), "{body}");
+    let (_, _, body) = send(ui(&s), get("/forges", "bob")).await;
+    assert!(body.contains("Not connected"), "alice's is hers: {body}");
+    let (_, _, body) = send(ui(&s), get("/forges?error=failed&forge=github", "bob")).await;
+    assert!(body.contains("GitHub didn't connect. Try again."), "{body}");
+
+    let (code, h, _) = send(ui(&s), post("/api/disconnect-forge", "alice", ORIGIN, "forge=github")).await;
+    assert_eq!((code, h[header::LOCATION].to_str().unwrap()), (StatusCode::SEE_OTHER, "/forges"));
+    let (_, _, body) = send(ui(&s), get("/forges", "alice")).await;
+    assert!(body.contains("Not connected"), "{body}");
+    let (code, _, _) = send(ui(&s), post("/api/disconnect-forge", "alice", "https://evil.test", "forge=github")).await;
+    assert_eq!(code, StatusCode::FORBIDDEN, "only from the UI's origin");
+}
+
+/// Starts `user`'s sign-in at the test's GitHub: its state.
+async fn sign_in(s: &AppState, url: &str, user: &str) -> String {
+    let (code, h, _) = send(ui(s), get("/forges/github/connect", user)).await;
+    assert_eq!(code, StatusCode::SEE_OTHER);
+    let to = h[header::LOCATION].to_str().unwrap().to_owned();
+    let want = format!(
+        "{url}/login/oauth/authorize?client_id=Iv1.app&redirect_uri=https%3A%2F%2Fws.test%2Fforges%2Fgithub%2Fcallback&state="
+    );
+    to.strip_prefix(&want).unwrap_or_else(|| panic!("{to}")).to_owned()
+}
+
+/// Brings `user` back from GitHub with `query`: where the UI sends them.
+async fn come_back(s: &AppState, user: &str, query: &str) -> String {
+    let (code, h, _) = send(ui(s), get(&format!("/forges/github/callback?{query}"), user)).await;
+    assert_eq!(code, StatusCode::SEE_OTHER);
+    h[header::LOCATION].to_str().unwrap().to_owned()
+}
+
+/// A fleet of one node whose people connect the test's GitHub, at `url`,
+/// before making or opening a workspace.
+fn with_github(url: &str) -> OneNode {
+    let dir = test_dir();
+    let secret = dir.join("client-secret");
+    std::fs::write(&secret, "s3cret").unwrap();
+    let mut settings = front::settings(&dir);
+    settings.forges.insert(
+        "github".into(),
+        workbench::forge::Forge {
+            name: "GitHub".into(),
+            url: url.to_owned(),
+            api_url: format!("{url}/api"),
+            client_id: "Iv1.app".into(),
+            client_secret_file: secret.display().to_string(),
+            slug: "workbench".into(),
+            required: true,
+        },
+    );
+    let a: Arc<dyn Node> = front::FakeNode::new(vec![]);
+    OneNode(Fleet::with_nodes(settings, [("a".to_owned(), a)].into()))
+}
+
+/// GitHub comes first: until a person connects it, New workspace, the list
+/// and an app's open page ask for it, and come back once they have; nothing
+/// is made or opened before.
+#[tokio::test]
+async fn github_comes_first() {
+    let _turn = TURN.lock().await;
+    let url = fake_github().await;
+    let (_dir, mut fake) = self_serve(vec![], Some(Outcome { ok: true, ..Outcome::default() }));
+    fake.fleet = with_github(&url);
+    let units = fake.units.clone();
+    let s = state(fake);
+    let alice = |req| with_groups(req, "workbench");
+
+    let (_, _, body) = send(ui(&s), alice(get("/new", "alice"))).await;
+    assert!(body.contains("Connect GitHub") && body.contains(r#"href="/forges/github/connect?back=/new""#), "{body}");
+    assert!(body.contains(r#"<button disabled class="btn p">Create workspace"#), "no Create before it: {body}");
+    let form = "name=alice-dev&memory_gib=8&disk_gib=64&apps%5B0%5D=t3code";
+    let (code, h, _) = send(ui(&s), alice(post("/api/create", "alice", ORIGIN, form))).await;
+    let to = h[header::LOCATION].to_str().unwrap();
+    assert!(code == StatusCode::SEE_OTHER && to.contains("Connect%20GitHub%20first"), "{to}");
+
+    let (_, _, body) = send(ui(&s), alice(get("/", "alice"))).await;
+    assert!(body.contains(r#"href="/forges/github/connect?back=/""#), "the list asks for it: {body}");
+    let (code, h, _) = send(ui(&s), post("/api/open", "alice", ORIGIN, "ws=alice&app=t3code")).await;
+    assert_eq!((code, h[header::LOCATION].to_str().unwrap()), (StatusCode::SEE_OTHER, "/w/alice/open/t3code"));
+    let (code, _, body) = send(ui(&s), get("/w/alice/open/t3code", "alice")).await;
+    assert_eq!(code, StatusCode::CONFLICT);
+    assert!(body.contains(r#"href="/forges/github/connect?back=/w/alice/open/t3code""#), "{body}");
+    let (code, _, body) = send(ui(&s), post("/api/device-link", "alice", ORIGIN, "ws=alice&app=t3code")).await;
+    assert!(code == StatusCode::CONFLICT && body.contains("Connect your Git accounts first"), "{body}");
+    assert!(units.lock().unwrap().is_empty(), "nothing made or asked");
+
+    // Connect, from the open page, comes back to it; then it opens.
+    let (_, h, _) = send(ui(&s), get("/forges/github/connect?back=/w/alice/open/t3code", "alice")).await;
+    let state = h[header::LOCATION].to_str().unwrap().rsplit_once("state=").unwrap().1.to_owned();
+    assert_eq!(come_back(&s, "alice", &format!("code=the-code&state={state}")).await, "/w/alice/open/t3code");
+    let (_, h, _) = send(ui(&s), post("/api/open", "alice", ORIGIN, "ws=alice&app=t3code")).await;
+    assert_ne!(h[header::LOCATION].to_str().unwrap(), "/w/alice/open/t3code", "it opens");
+    let (_, _, body) = send(ui(&s), alice(get("/new", "alice"))).await;
+    assert!(!body.contains("Connect GitHub"), "{body}");
+    let (_, h, _) = send(ui(&s), alice(post("/api/create", "alice", ORIGIN, form))).await;
+    assert_eq!(h[header::LOCATION].to_str().unwrap(), "/?w=alice-dev");
+
+    // A link back elsewhere goes to Git accounts.
+    let (_, h, _) = send(ui(&s), get("/forges/github/connect?back=//evil.test/x", "alice")).await;
+    let state = h[header::LOCATION].to_str().unwrap().rsplit_once("state=").unwrap().1.to_owned();
+    assert_eq!(come_back(&s, "alice", &format!("code=the-code&state={state}")).await, "/forges");
+}

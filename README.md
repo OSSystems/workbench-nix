@@ -390,6 +390,8 @@ At every boot, the module:
 - lets `wheel` run `wb-thread-exec` as root, writes `/etc/wb/threads` and
   links `/etc/t3code/policy.json` to the host's, for
   [T3 Code's threads](#each-thread-its-own-packages);
+- includes the host's git settings in `/etc/gitconfig`, so git reaches
+  [GitHub](#github) as the owner, through the host;
 - leaves the guest firewall off, enables flakes, and lets `wheel` use sudo
   without a password.
 
@@ -431,10 +433,10 @@ host. It changes with care, so a guest a few releases behind keeps working.
 
 | Path in the guest | What |
 |---|---|
-| `/run/workspace/config/workspace.json` | `name`, `owner`, `url`, `ip`, `gateway`, `nameservers`, `appPort`, `controlPort`, `agentPort`, `apps` |
+| `/run/workspace/config/workspace.json` | `name`, `owner`, `url`, `ip`, `gateway`, `nameservers`, `appPort`, `controlPort`, `agentPort`, `hostPort`, `apps` |
 | `/run/workspace/config/app` | The packages: `sw/bin` holds `extraPackages` and the apps' packages; `bin/workspace-agent` starts the agent |
 | `/run/workspace/config/app/threads` | `wb-thread-exec`, the shell and agents T3 Code runs through it, and T3 Code's policy |
-| `/run/workspace/config/agent` | The agent, `bin/workspace-agent`, the host's workbench |
+| `/run/workspace/config/agent` | The agent, `bin/workspace-agent`, the host's workbench; and `gitconfig`, which sends git for the fleet's forges to the agent, on `127.0.0.1:7920` |
 | `/run/workspace/config/apps/<id>` | An app's bundle: `bin/serve`, and `bin/open-link` if it signs browsers in |
 | `/run/workspace/config/environment` | The non-secret environment, for systemd's `EnvironmentFile=` |
 | `/run/workspace/config/authorized_keys/<owner>` | The owner's SSH keys |
@@ -444,7 +446,7 @@ host. It changes with care, so a guest a few releases behind keeps working.
 | `/run/workspace/secrets` | The secrets directory; its `environment` file is the app's secret environment |
 | `/run/workspace/secrets/ssh-host` | The workspace's SSH host key, root's, and its certificate from the host CA |
 | the `store` share | The app's closure, at `/run/workspace/host/nix/store` |
-| vsock | The agent reports memory to the host on `controlPort` and answers it on `agentPort` |
+| vsock | The agent reports memory to the host on `controlPort` and answers it on `agentPort`; it relays git to the host's `hostPort` |
 
 ## Web UI
 
@@ -736,6 +738,61 @@ services.workbench.fleet.apps.t3code.nativeClients = {
 };
 ```
 
+## GitHub
+
+git in a workspace clones and pushes to GitHub as the workspace's owner,
+with no sign-in inside it. Each person connects GitHub once, under Git
+accounts in the web UI, before they make a workspace or open an app of
+one: New workspace, the list and the app's open page ask for it first.
+The front keeps their token and refreshes it. git in each of their
+workspaces goes through its node, which puts the token in each request;
+the guest never holds it.
+
+An admin first creates a GitHub App for the organization:
+
+- Callback URL: `https://<domain>/forges/github/callback`.
+- Expire user authorization tokens: on, GitHub's default.
+- Repository permissions: Contents and Workflows, read and write; Metadata,
+  read. Without Workflows, GitHub refuses a push that changes
+  `.github/workflows`.
+- Installed on the organization's repositories. For their own
+  repositories, a person installs it on their account too; Git accounts
+  links there.
+
+Then, in `fleet.nix`:
+
+```nix
+services.workbench.fleet.forges.github = {
+  clientId = "Iv23liAbCdEfGh";
+  clientSecretFile = "/run/secrets/workbench-github";   # on the front, root's
+  slug = "acme-workbench";
+  # required = false;   # lets people make and open workspaces without it
+};
+```
+
+A token lasts 8 hours. It reaches only what the App's permissions, its
+installations and the person's own access all allow.
+
+In a workspace:
+
+- git on NixOS and in T3 Code's threads sends GitHub's URLs, HTTPS and
+  SSH, to the guest agent on `127.0.0.1:7920`, which relays them to the
+  node. `git remote -v` still says `https://github.com/…`.
+- T3 Code's clone, which tries SSH first, works the first time.
+- The node keeps the token until 5 minutes before it ends, so git goes on
+  while the front is away.
+- Without a connected account, git says
+  `remote: github.com isn't connected. Connect it at https://<domain>/forges`.
+
+A workspace made before this gets the agent's part at its next restart,
+and its threads use it then. git on its NixOS uses it once its owner
+updates the `workbench` input of `/etc/nixos` and rebuilds.
+
+`gh`, which T3 Code's pull requests use, talks to GitHub's API, which
+the node doesn't carry: `gh auth login` in the workspace signs it in.
+[docs/contracts.md](docs/contracts.md#forge-credentials) describes the
+exchange.
+
 ## Development
 
 ```sh
@@ -773,8 +830,9 @@ build of the front takes a while longer.
 | `checks.workspaces` | Boots two workspaces in a NixOS VM test on a host on its own, each with T3 Code and herdr's two runtimes. |
 | `checks.multi-node` | Boots a front and two nodes over WireGuard, makes a workspace and moves it between them. A client uses the web UI across them: an app and the SSH tunnel to a node's guest, an admin's node pick, Close and Move, and a node that doesn't answer. |
 | `checks.threads` | Boots a workspace whose T3 threads have roots of their own, and installs conflicting packages in two of them. |
+| `checks.forges` | Boots a workspace and a fake forge the guest can't reach. Its owner connects the forge in the web UI, and git clones and pushes a private repository as them through the node, on NixOS and in a thread, also with the front stopped; then it can't once they disconnect it. |
 
-The three VM tests need nested virtualization on the machine that builds
+The VM tests need nested virtualization on the machine that builds
 them (`kvm_amd`/`kvm_intel` with `nested=1`). `checks.workspaces` runs the
 default app, T3 Code, from t3code-nix, which OSSystems' Garnix builds and
 caches. A machine without that cache among its substituters builds it.

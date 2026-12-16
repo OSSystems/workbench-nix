@@ -209,6 +209,9 @@ pub struct GuestConfig {
     pub app_port: i64,
     pub control_port: i64,
     pub agent_port: i64,
+    /// Where the guest asks the host for forge credentials; 0 for none.
+    #[serde(default)]
+    pub host_port: i64,
     /// The apps the agent runs.
     #[serde(default)]
     pub apps: Vec<GuestApp>,
@@ -243,6 +246,7 @@ impl GuestConfig {
             app_port: c.apps.iter().find_map(|a| a.port).map_or(0, i64::from),
             control_port: c.control_port,
             agent_port: c.agent_port,
+            host_port: c.host_port,
             apps: c
                 .apps
                 .iter()
@@ -629,7 +633,19 @@ mod tests {
         keys.sort();
         assert_eq!(
             keys,
-            ["agentPort", "appPort", "apps", "controlPort", "gateway", "ip", "name", "nameservers", "owner", "url"]
+            [
+                "agentPort",
+                "appPort",
+                "apps",
+                "controlPort",
+                "gateway",
+                "hostPort",
+                "ip",
+                "name",
+                "nameservers",
+                "owner",
+                "url"
+            ]
         );
         // An app without an address has neither port nor url.
         let mut c = test_config();

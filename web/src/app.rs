@@ -12,6 +12,7 @@ use leptos_router::{SsrMode, path};
 use workbench_model::apps::{AppInfo, connect_step, copyable_step};
 use workbench_model::connect::{CODE_MINUTES, ConnectView, DEVICE_DAYS, DeviceRow, GROUPS_DAYS, NO_TERMINAL_APP};
 use workbench_model::fleet::{NodeSection, NodeState, NodeView};
+use workbench_model::forges::{ForgeRow, connect_error, connect_path};
 use workbench_model::self_service::{MIN_DISK_GIB, NewView};
 use workbench_model::{
     App, Change, Filter, HostView, List, OpenBlocker, PoolView, Quotas, Row, Snapshot, Stage, State, Verb, Viewer,
@@ -69,6 +70,7 @@ pub fn App() -> impl IntoView {
                 <Route path=path!("/w/:ws/open/:app") view=OpenPage ssr=SsrMode::Async />
                 <Route path=path!("/w/:ws/connect/:app") view=ConnectPage ssr=SsrMode::Async />
                 <Route path=path!("/devices") view=DevicesPage ssr=SsrMode::Async />
+                <Route path=path!("/forges") view=ForgesPage ssr=SsrMode::Async />
                 <Route path=path!("/w/:ws/move") view=MovePage ssr=SsrMode::Async />
                 <Route path=path!("/w/:ws/:action") view=ActionPage ssr=SsrMode::Async />
             </Routes>
@@ -190,6 +192,7 @@ fn Top(viewer: Viewer, #[prop(optional)] find: Option<RwSignal<String>>) -> impl
                 </summary>
                 <div class="menu">
                     <a href="/devices">"Your devices"</a>
+                    <a href="/forges">"Git accounts"</a>
                     <a href="/oauth2/sign_out" rel="external">"Sign out"</a>
                 </div>
             </details>
@@ -358,6 +361,15 @@ fn Live(initial: Snapshot) -> impl IntoView {
             >
                 <Side snap=snap_sig nav="workspaces" />
                 <section class="main" aria-label="Workspaces">
+                    {move || {
+                        snap.with(|s| s.forges.clone())
+                            .into_iter()
+                            .map(|f| {
+                                let why = "Needed before you open your workspaces' apps: their git signs in as you.".to_owned();
+                                view! { <ForgeStep forge=f why back="/".to_owned() /> }
+                            })
+                            .collect_view()
+                    }}
                     <Bar snap list />
                     <Show when=move || snap.with(|s| s.rows.is_empty())>
                         <div class="empty">
@@ -2160,8 +2172,9 @@ fn OpenPage() -> impl IntoView {
             return view! { <Forbidden viewer=Some(viewer) /> }.into_any();
         };
         let title = ws.app(&id).map_or_else(|| id.clone(), |a| a.name.clone());
+        let forges = snap.forges.clone();
         let body = if let Some(app) = ws.app(&id).cloned() {
-            view! { <OpenBody ws app error detail /> }.into_any()
+            view! { <OpenBody ws app error detail forges /> }.into_any()
         } else {
             set_status(404);
             view! {
@@ -2184,17 +2197,19 @@ fn OpenPage() -> impl IntoView {
 }
 
 #[component]
-fn OpenBody(ws: Workspace, app: App, error: String, detail: String) -> impl IntoView {
+fn OpenBody(ws: Workspace, app: App, error: String, detail: String, forges: Vec<ForgeRow>) -> impl IntoView {
     let name = ws.name.clone();
     let page = format!("/w/{name}/open/{}", app.id);
     let console = format!("/w/{name}/console");
+    let blocker = ws.open_blocker(&app.id);
     let kind = if error.is_empty() {
-        match ws.open_blocker(&app.id) {
+        match blocker {
+            Some(OpenBlocker::Unknown) => "unknown",
+            Some(OpenBlocker::NoAddress) => "no-address",
+            _ if !forges.is_empty() => "forge",
             Some(OpenBlocker::Stopped) => "stopped",
             Some(OpenBlocker::Starting) => "starting",
             Some(OpenBlocker::Coming) => "coming",
-            Some(OpenBlocker::Unknown) => "unknown",
-            Some(OpenBlocker::NoAddress) => "no-address",
             None if !app.open_link => "no-hook",
             None => "",
         }
@@ -2207,6 +2222,20 @@ fn OpenBody(ws: Workspace, app: App, error: String, detail: String) -> impl Into
     let back = view! { <a class="btn q" href=format!("/?w={name}")>"Back to workspaces"</a> };
     let url = app.url.clone().unwrap_or_default();
     let body = match kind.as_str() {
+        "forge" => {
+            let steps = forges
+                .iter()
+                .map(|f| {
+                    let why = format!("Needed before you open {an}: git in {name} signs in as you.");
+                    view! { <ForgeStep forge=f.clone() why back=page.clone() /> }
+                })
+                .collect_view();
+            view! {
+                {steps}
+                <div class="acts">{back}</div>
+            }
+            .into_any()
+        }
         "no-address" => view! {
             <p>{format!("{an} has no address to open in a browser. Reach it from your terminal.")}</p>
             <div class="acts"><a class="btn p" href=format!("/?w={name}")>{format!("Open {name}'s panel")}</a></div>
@@ -2287,7 +2316,7 @@ fn OpenBody(ws: Workspace, app: App, error: String, detail: String) -> impl Into
     };
     if !kind.is_empty() && kind != "no-hook" {
         set_status(match kind.as_str() {
-            "stopped" | "starting" | "coming" | "no-address" => 409,
+            "forge" | "stopped" | "starting" | "coming" | "no-address" => 409,
             _ => 502,
         });
     }
@@ -2542,6 +2571,118 @@ fn DevicesPage() -> impl IntoView {
     }
 }
 
+/// GitHub's mark, from GitHub's Octicons (MIT).
+const GITHUB_MARK: &str = "M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z";
+
+/// A forge's mark, by its id: GitHub's, or none.
+#[component]
+fn ForgeMark(id: String) -> impl IntoView {
+    (id == "github").then(|| {
+        view! {
+            <svg class="fmark" viewBox="0 0 16 16" aria-hidden="true">
+                <path d=GITHUB_MARK />
+            </svg>
+        }
+    })
+}
+
+/// A forge to connect before going on: why, and Connect, which comes back
+/// to `back`.
+#[component]
+fn ForgeStep(forge: ForgeRow, why: String, back: String) -> impl IntoView {
+    view! {
+        <div class="gate" data-forge=forge.id.clone()>
+            <ForgeMark id=forge.id.clone() />
+            <div>
+                <b>{format!("Connect {}", forge.name)}</b>
+                <span class="small">{why}</span>
+            </div>
+            <a class="btn p" href=connect_path(&forge.id, &back) rel="external">"Connect"</a>
+        </div>
+    }
+}
+
+/// The fleet's forges, each with Connect, or Disconnect once connected.
+#[component]
+fn ForgeList(forges: Vec<ForgeRow>) -> impl IntoView {
+    if forges.is_empty() {
+        return view! { <p class="devs-none">"This host connects no Git account."</p> }.into_any();
+    }
+    let rows = forges
+        .into_iter()
+        .map(|f| match f.login {
+            Some(login) => view! {
+                <form method="post" action="/api/disconnect-forge" data-forge=f.id.clone()>
+                    <input type="hidden" name="forge" value=f.id.clone() />
+                    <ForgeMark id=f.id.clone() />
+                    <div>
+                        <b>{f.name.clone()}</b>
+                        <span class="small">
+                            {format!("{login} · Connected {} · ", f.since)}
+                            <a href=f.install.clone() rel="external">"Install on your account"</a>
+                        </span>
+                    </div>
+                    <button class="btn q bad" aria-label=format!("Disconnect {}", f.name)>"Disconnect"</button>
+                </form>
+            }
+            .into_any(),
+            None => view! {
+                <form method="get" action=format!("/forges/{}/connect", f.id) data-forge=f.id.clone()>
+                    <ForgeMark id=f.id.clone() />
+                    <div>
+                        <b>{f.name.clone()}</b>
+                        <span class="small">"Not connected"</span>
+                    </div>
+                    <button class="btn p" aria-label=format!("Connect {}", f.name)>"Connect"</button>
+                </form>
+            }
+            .into_any(),
+        })
+        .collect_view();
+    view! { <div class="devs">{rows}</div> }.into_any()
+}
+
+/// The viewer's Git accounts, at `/forges`: what git in their workspaces
+/// signs in with.
+#[component]
+fn ForgesPage() -> impl IntoView {
+    let data = Resource::new_blocking(|| (), |()| api::get_forges());
+    let query = use_query_map();
+    view! {
+        <Title text="Git accounts · workbench" />
+        <Suspense>
+            {move || Suspend::new(async move {
+                match data.await {
+                    Ok((viewer, forges)) => {
+                        let error = query
+                            .with_untracked(|q| {
+                                let id = q.get("forge").unwrap_or_default();
+                                let name = forges.iter().find(|f| f.id == id).map(|f| f.name.clone())?;
+                                connect_error(&q.get("error")?, &name)
+                            });
+                        view! {
+                            <div class="app">
+                                <Top viewer />
+                                <main class="solo">
+                                    <div class="card wide">
+                                        <h1>"Git accounts"</h1>
+                                        <p>"Git in your workspaces signs in with these, as you."</p>
+                                        {error.map(|e| view! { <div class="err"><b>{e}</b></div> })}
+                                        <ForgeList forges />
+                                        <div class="acts"><a class="btn q" href="/">"Back to workspaces"</a></div>
+                                    </div>
+                                </main>
+                            </div>
+                        }
+                        .into_any()
+                    }
+                    Err(e) => view! { <Unreachable detail=e.to_string() /> }.into_any(),
+                }
+            })}
+        </Suspense>
+    }
+}
+
 /// The shared serial console.
 #[component]
 fn ConsolePage() -> impl IntoView {
@@ -2752,6 +2893,14 @@ fn NewForm(viewer: Viewer, new: NewView, filled: Filled) -> impl IntoView {
                     <h1>"New workspace"</h1>
                     {quota}
                     {(!filled.error.is_empty()).then(|| view! { <div class="err"><b>{filled.error.clone()}</b></div> })}
+                    {new
+                        .forges
+                        .iter()
+                        .map(|f| {
+                            let why = "Needed before you make a workspace: its git signs in as you.".to_owned();
+                            view! { <ForgeStep forge=f.clone() why back="/new".to_owned() /> }
+                        })
+                        .collect_view()}
                     <label>
                         <span>"Name"</span>
                         <input name="name" class="mono" value=name required autocomplete="off" spellcheck="false" />
@@ -2785,7 +2934,7 @@ fn NewForm(viewer: Viewer, new: NewView, filled: Filled) -> impl IntoView {
                         </label>
                     </div>
                     <div class="acts">
-                        <button class="btn p" disabled=left == 0>"Create workspace"</button>
+                        <button class="btn p" disabled=left == 0 || !new.forges.is_empty()>"Create workspace"</button>
                         <a class="btn q" href="/">"Cancel"</a>
                     </div>
                 </form>

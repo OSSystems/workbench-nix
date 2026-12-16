@@ -125,11 +125,12 @@ pub async fn run(opts: Options) -> anyhow::Result<()> {
 }
 
 /// The identity of a VM directory, which every start recreates.
-fn run_id(dir: &Path) -> Option<u64> {
+/// A VM's run: its directory's inode, new at every start.
+pub(crate) fn run_id(dir: &Path) -> Option<u64> {
     std::fs::metadata(dir).ok().map(|m| m.ino())
 }
 
-fn socket_present(path: &Path) -> bool {
+pub(crate) fn socket_present(path: &Path) -> bool {
     std::fs::metadata(path).is_ok_and(|m| m.file_type().is_socket())
 }
 

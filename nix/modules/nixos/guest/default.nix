@@ -122,6 +122,12 @@ in
   environment.etc = {
     "wb/threads".text = "T3 threads run in roots of their own, through wb-thread-exec.\n";
     "t3code/policy.json".source = "${app}/threads/t3code-policy.json";
+    # git asks the host for the owner's forge credentials, where the host
+    # shares settings for its forges; git ignores an include that is missing.
+    gitconfig.text = lib.mkAfter ''
+      [include]
+      path = ${configDir}/agent/gitconfig
+    '';
   };
 
   # The host signs a host key for the workspace's address, and the keys of

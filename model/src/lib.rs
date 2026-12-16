@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 pub mod apps;
 pub mod connect;
 pub mod fleet;
+pub mod forges;
 pub mod memory;
 pub mod self_service;
 
@@ -364,6 +365,9 @@ pub struct Snapshot {
     /// workspace on it may grow.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub node_memory_gib: BTreeMap<String, i64>,
+    /// The forges the viewer connects before opening an app.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub forges: Vec<forges::ForgeRow>,
 }
 
 impl Snapshot {
@@ -382,7 +386,15 @@ impl Snapshot {
                 r
             })
             .collect();
-        Snapshot { viewer, rows, apps: vec![], memory_gib: None, memory_auto: false, node_memory_gib: BTreeMap::new() }
+        Snapshot {
+            viewer,
+            rows,
+            apps: vec![],
+            memory_gib: None,
+            memory_auto: false,
+            node_memory_gib: BTreeMap::new(),
+            forges: vec![],
+        }
     }
 
     /// The least and the most memory, in GiB, a workspace made at run time

@@ -6,6 +6,7 @@
 //! | Method | Path | What |
 //! |---|---|---|
 //! | `POST` | `/start/<ws>` | what starting it needs, for a workspace the registry has on the asking node and that isn't moving away from it |
+//! | `POST` | `/forge-credential/<ws>` | its owner's credential on a forge, refused as a start is |
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::IpAddr;
@@ -29,11 +30,12 @@ use workbench_model::memory::Ceiling;
 use workbench_model::{State as WsState, Verb, Workspace};
 
 use super::client::{CallError, Conn, Node, NodeClient};
-use super::contract::{B64, StartAnswer, WireHostKey};
+use super::contract::{B64, CredentialRequest, StartAnswer, WireHostKey};
 use super::http::{self, Peer, error};
 use super::registry::Registry;
 use super::{FrontSettings, is_closed};
 use crate::config::Config;
+use crate::forge::{self, Answer, links::Links};
 use crate::self_service::{Paths, Refused, left_marker, refuse};
 use crate::state::OpenLinkError;
 
@@ -304,6 +306,35 @@ impl Fleet {
     /// What starting a workspace on `asking` needs: refused, saying why,
     /// unless the registry has it there and it isn't moving away.
     pub async fn start_answer(&self, asking: &str, name: &str) -> Result<StartAnswer, String> {
+        let r = self.on_node(asking, name)?;
+        self.answer(&r).await.map_err(|e| format!("{e:#}"))
+    }
+
+    /// The owner's credential on the forge at `host`, for a workspace on
+    /// `asking`, refused as a start is; or why there is none.
+    pub async fn forge_credential(&self, asking: &str, name: &str, host: &str) -> Result<Answer, String> {
+        let r = self.on_node(asking, name)?;
+        let found = self.settings.forges.iter().find(|(_, f)| f.host().as_deref() == Some(host));
+        let Some((id, forge)) = found else { return Ok(Answer::error(forge::UNKNOWN_FORGE)) };
+        let page = forge::page_url(&self.settings.scheme, &self.settings.domain);
+        Ok(self.links().credential(forge, id, &r.owner, &page, jiff::Timestamp::now()).await)
+    }
+
+    /// Every person's links to the forges.
+    #[must_use]
+    pub fn links(&self) -> Links {
+        Links::new(&self.state_root())
+    }
+
+    /// Where forge `id` sends people back after they sign in.
+    #[must_use]
+    pub fn forge_callback(&self, id: &str) -> String {
+        forge::callback_url(&self.settings.scheme, &self.settings.domain, id)
+    }
+
+    /// A workspace's record, if the registry has it on `asking` and it
+    /// isn't moving away; or why not.
+    fn on_node(&self, asking: &str, name: &str) -> Result<Record, String> {
         let r = match self.registry.get(name) {
             Ok(Some(r)) => r,
             Ok(None) => return Err(format!("the registry has no workspace {name}")),
@@ -322,7 +353,7 @@ impl Fleet {
             return Err(format!("{name} was removed from the configuration"));
         }
         r.check_os()?;
-        self.answer(&r).await.map_err(|e| format!("{e:#}"))
+        Ok(r)
     }
 
     async fn answer(&self, r: &Record) -> anyhow::Result<StartAnswer> {
@@ -397,6 +428,7 @@ pub fn node_error(node: &str, e: CallError) -> anyhow::Error {
 pub fn router(fleet: Arc<Fleet>) -> Router {
     Router::new()
         .route("/start/{ws}", post(start))
+        .route("/forge-credential/{ws}", post(forge_credential))
         .layer(middleware::from_fn_with_state(fleet.clone(), a_node))
         .layer(middleware::from_fn(http::versioned))
         .with_state(fleet)
@@ -433,6 +465,27 @@ async fn start(
         Ok(a) => axum::Json(a).into_response(),
         Err(why) => {
             eprintln!("node {node} asked to start {name}: refused: {why}");
+            error(StatusCode::FORBIDDEN, why)
+        }
+    }
+}
+
+async fn forge_credential(
+    State(fleet): State<Arc<Fleet>>,
+    axum::Extension(Asking(node)): axum::Extension<Asking>,
+    UrlPath(name): UrlPath<String>,
+    body: axum::body::Bytes,
+) -> Response {
+    if !workbench_model::is_workspace_name(&name) {
+        return error(StatusCode::BAD_REQUEST, "invalid workspace name");
+    }
+    let Ok(req) = serde_json::from_slice::<CredentialRequest>(&body) else {
+        return error(StatusCode::BAD_REQUEST, "the request: expected {\"host\": …}");
+    };
+    match fleet.forge_credential(&node, &name, &req.host).await {
+        Ok(a) => axum::Json(a).into_response(),
+        Err(why) => {
+            eprintln!("node {node} asked for a credential of {name}: refused: {why}");
             error(StatusCode::FORBIDDEN, why)
         }
     }

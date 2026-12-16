@@ -9,6 +9,7 @@
 pub mod authz;
 pub mod connect;
 pub mod console;
+mod forges;
 mod routes;
 mod self_service;
 mod view;
@@ -256,6 +257,8 @@ pub struct Inner {
     /// The names being made now, so two requests for one never overwrite
     /// each other's.
     pub(crate) making: Mutex<std::collections::HashSet<String>>,
+    /// The sign-ins at forges under way.
+    pub(crate) forge_sign_ins: forges::SignIns,
 }
 
 struct Cache {
@@ -404,6 +407,7 @@ impl AppState {
             collecting: Arc::default(),
             authz: Mutex::default(),
             making: Mutex::default(),
+            forge_sign_ins: forges::SignIns::default(),
         })))
     }
 
@@ -559,6 +563,7 @@ impl AppState {
     pub async fn snapshot_for(&self, viewer: &Viewer) -> anyhow::Result<Snapshot> {
         let all = self.all().await?;
         let mut snap = Snapshot::of(viewer.clone(), all.into_iter().map(view::row));
+        snap.forges = self.missing_forges(&viewer.name);
         let clients = &self.backend.fleet().settings.native_clients;
         for app in snap.rows.iter_mut().flat_map(|r| &mut r.ws.apps) {
             app.desktop = clients.get(&app.id).and_then(|c| c.desktop.as_ref()).map(|d| d.name.clone());
@@ -641,6 +646,9 @@ impl AppState {
         app: &str,
     ) -> Result<Result<String, (&'static str, String)>, ServerFnError> {
         let ws = self.find(viewer, name).await?;
+        if self.forges_first(&viewer.name).is_some() {
+            return Ok(Err(("forge", String::new())));
+        }
         let why = match ws.open_blocker(app) {
             Some(OpenBlocker::Unknown) => "unknown",
             Some(OpenBlocker::Stopped) => "stopped",
@@ -676,8 +684,10 @@ impl AppState {
                 no_store_redirect();
                 see_other(&link);
             }
-            // The page says these itself, from the workspace's state.
-            Err(("stopped" | "starting" | "coming" | "no-hook" | "no-address" | "unknown", _)) => see_other(&page),
+            // The page says these itself, from the workspace's state and the viewer's forges.
+            Err(("forge" | "stopped" | "starting" | "coming" | "no-hook" | "no-address" | "unknown", _)) => {
+                see_other(&page);
+            }
             Err((kind, detail)) => see_other(&format!("{page}?error={kind}&detail={}", encode(&detail))),
         }
         Ok(())
@@ -724,7 +734,11 @@ impl AppState {
 /// what to show of it.
 fn no_link(kind: &str, detail: &str) -> ServerFnError {
     status(axum::http::StatusCode::CONFLICT);
-    ServerFnError::new(if detail.is_empty() { kind.to_owned() } else { format!("{kind}: {detail}") })
+    ServerFnError::new(match (kind, detail) {
+        ("forge", _) => "Connect your Git accounts first.".to_owned(),
+        (kind, "") => kind.to_owned(),
+        (kind, detail) => format!("{kind}: {detail}"),
+    })
 }
 
 /// Keeps a response out of every cache.

@@ -321,5 +321,10 @@ details.step[open] > summary { margin-bottom: 4px; }
 .devs { display: grid; margin: 0 0 16px; }
 .devs > form { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); }
 .devs > form > div { flex: 1; min-width: 0; }
+.fmark { width: 20px; height: 20px; fill: currentColor; flex: none; }
+.gate { display: flex; align-items: center; gap: 12px; margin: 2px 0 14px; padding: 12px 14px; border: 1px solid var(--line2); border-radius: 10px; background: var(--g1); }
+.gate > div { flex: 1; min-width: 0; }
+.gate b { display: block; font-size: 13.5px; }
+.main > .gate { margin: 16px 20px 4px; }
 .devs-none { margin-bottom: 16px; padding-top: 8px; border-top: 1px solid var(--line); color: var(--t3); font-size: 12.5px; }
 .devs b { display: block; font-size: 13.5px; }

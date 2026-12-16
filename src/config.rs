@@ -96,6 +96,9 @@ pub struct Config {
 
     pub control_port: i64,
     pub agent_port: i64,
+    /// The vsock port on the host where the guest asks for forge
+    /// credentials; 0, as in a config from before them, for none.
+    pub host_port: i64,
 
     /// Read and ignored: a config written when the web UI of a host on its
     /// own used the VM's sockets has it, until `workbench node setup`
@@ -245,7 +248,10 @@ impl Config {
         for key in &self.ssh_authorized_keys {
             ensure!(!key.is_empty() && !key.contains(['\n', '\r', '\0']), "an SSH key must be one nonempty line");
         }
-        ensure!(port(self.control_port) && port(self.agent_port), "invalid port");
+        ensure!(
+            port(self.control_port) && port(self.agent_port) && (self.host_port == 0 || port(self.host_port)),
+            "invalid port"
+        );
         for (i, app) in self.apps.iter().enumerate() {
             ensure!(is_app_id(&app.id), "invalid app id {:?}", app.id);
             ensure!(
@@ -264,7 +270,10 @@ impl Config {
                 app.id
             );
         }
-        ensure!(self.control_port != self.agent_port, "controlPort and agentPort must differ");
+        ensure!(
+            self.control_port != self.agent_port && ![self.control_port, self.agent_port].contains(&self.host_port),
+            "controlPort, agentPort and hostPort must differ"
+        );
         for (k, v) in &self.environment {
             ensure!(is_env_name(k) && !v.contains(['\n', '\0']), "invalid environment variable {k:?}");
         }
@@ -349,6 +358,14 @@ impl Config {
     #[must_use]
     pub fn control_socket(&self) -> PathBuf {
         vmkit::ch::guest_port_socket(&self.vsock().to_string_lossy(), self.control_port_u32()).into()
+    }
+
+    /// The host side of the guest's host port, where it asks for forge
+    /// credentials; none without one.
+    #[must_use]
+    pub fn host_socket(&self) -> Option<PathBuf> {
+        let port = u32::try_from(self.host_port).ok().filter(|&p| p > 0)?;
+        Some(vmkit::ch::guest_port_socket(&self.vsock().to_string_lossy(), port).into())
     }
 
     /// The control port; [`Config::validate`] keeps it in range.
@@ -489,6 +506,7 @@ pub(crate) mod tests {
             secrets_dir: "/var/lib/workbench-secrets/alice-dev".into(),
             control_port: 5001,
             agent_port: 5002,
+            host_port: 5003,
             socket_group: String::new(),
             self_service: false,
             uid: 0,
@@ -532,6 +550,8 @@ pub(crate) mod tests {
             ("ubuntu", |c| c.os = "ubuntu".into()),
             ("unknown os", |c| c.os = "arch".into()),
             ("same vsock ports", |c| c.agent_port = c.control_port),
+            ("host port taken", |c| c.host_port = c.agent_port),
+            ("host port too big", |c| c.host_port = 1 << 40),
             ("app id", |c| c.apps[0].id = "t3-code".into()),
             ("app port 0", |c| c.apps[0].port = Some(0)),
             ("app bundle", |c| c.apps[0].bundle = "x".into()),

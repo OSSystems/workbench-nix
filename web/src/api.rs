@@ -6,6 +6,7 @@ use leptos::prelude::*;
 use leptos::server_fn::codec::GetUrl;
 use workbench_model::apps::DeviceLink;
 use workbench_model::connect::{ConnectView, DeviceRow};
+use workbench_model::forges::ForgeRow;
 use workbench_model::self_service::NewView;
 use workbench_model::{HostView, Snapshot, Viewer};
 
@@ -170,4 +171,22 @@ pub async fn get_devices() -> Result<(Viewer, Vec<DeviceRow>), ServerFnError> {
 pub async fn revoke_device(id: String, #[server(default)] back: String) -> Result<(), ServerFnError> {
     let (state, viewer) = crate::server::request()?;
     state.revoke_action(&viewer, &id, &back)
+}
+
+/// The viewer's Git accounts: the fleet's forges, and as whom they
+/// connected each.
+// A server function is async, whether it waits or not.
+#[allow(clippy::unused_async)]
+#[server(prefix = "/api", endpoint = "forges", input = GetUrl)]
+pub async fn get_forges() -> Result<(Viewer, Vec<ForgeRow>), ServerFnError> {
+    let (state, viewer) = crate::server::request()?;
+    Ok((viewer.clone(), state.forge_rows(&viewer.name)))
+}
+
+/// Disconnects one of the viewer's forges; a form comes back to their Git
+/// accounts.
+#[server(prefix = "/api", endpoint = "disconnect-forge")]
+pub async fn disconnect_forge(forge: String) -> Result<(), ServerFnError> {
+    let (state, viewer) = crate::server::request()?;
+    state.disconnect_forge_action(&viewer, &forge).await
 }

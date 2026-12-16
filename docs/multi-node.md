@@ -235,6 +235,11 @@ away from it. The answer has:
 - its SSH host key, a certificate for `<ws>.<domain>` signed now, and the
   user CA's public key
 
+`POST /forge-credential/<ws>`, with `{"host"}`, answers the owner's
+credential on that forge and the forge's address, refused as a start is.
+The node asks it for git in the guest, which reaches the forge through
+the node: see [contracts.md](contracts.md#forge-credentials).
+
 Any other request is refused with the reason.
 
 ## Starting a workspace
@@ -379,7 +384,8 @@ forgets its record. That frees its name.
   the front's. Every local user has the machine's WireGuard address, so
   `OUTPUT` owner rules keep a VM's user or nginx out, not the address.
 - A node broken into has its workspaces' disks, their secrets while they
-  run, and their host keys. It may lie about their state. It can't claim
+  run, their host keys, and their owners' forge credentials while they
+  run. It may lie about their state. It can't claim
   another workspace, reach another node or get another node's secrets.
 
 ## From one host to a front and a node
@@ -488,8 +494,8 @@ sides must have the same build, or the request is refused with `409`.
   no new build.
 
 Workspace names the host keeps for its own directories in its state
-directory are refused: `closed`, `configs`, `registry`, `self-service`
-and `ssh`. The fleet's assertions refuse them for declared workspaces
+directory are refused: `closed`, `configs`, `forges`, `registry`,
+`self-service` and `ssh`. The fleet's assertions refuse them for declared workspaces
 too.
 
 ### On a node
@@ -631,6 +637,7 @@ because the front gives the secrets and the host key at every start.
 | `.left/<ws>` | |
 | `self-service/` | the requests, the outcomes and the quotas, `requests/<ws>.move.json` and `results/<ws>.move.json` among them |
 | `ssh/` | root's |
+| `forges/<forge>/` | root's: each person's link, `<person>.json`, `0600`, and `<person>.account.json`, `0644`, which `workbench-web` reads |
 
 The secrets directories (`<secretsRoot>/<ws>`, `0700`) are root's too.
 
@@ -640,6 +647,7 @@ The secrets directories (`<secretsRoot>/<ws>`, `0700`) are root's too.
 | `workbench-front-setup.service` | `workbench front setup` | oneshot, at boot and on every deploy that changes the settings or a declared record: cleans up, makes records of the local node's configs made at run time that the registry lacks, follows the declared workspaces' nodes and addresses, and forgets those Nix removed once their node has them no more |
 | `workbench-create@`, `-destroy@`, `-apps@`, `-memory@` | `workbench self-service create %i`, and `destroy`, `apps`, `memory` | through the registry and the nodes; polkit lets `workbench-web` start them |
 | `workbench-move@<ws>.service` | `workbench self-service move %i` | oneshot, `TimeoutStartSec=infinity`; polkit lets `workbench-web` start it |
+| `workbench-forge@<person>.service` | `workbench self-service forge %i` | with a forge in the fleet: connects or disconnects one of the person's, as the request says; polkit lets `workbench-web` start it |
 | `workbench-self-service-reconcile` | `workbench self-service reconcile` | the timer |
 
 Commands on the front, as root:

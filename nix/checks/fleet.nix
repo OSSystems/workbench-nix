@@ -48,6 +48,11 @@ let
         serve = "exec sleep infinity";
       };
       environmentFile = "/run/secrets/all.env";
+      forges.github = {
+        clientId = "Iv1.example";
+        clientSecretFile = "/run/secrets/github";
+        slug = "example-workbench";
+      };
       workspaces = {
         alice = {
           node = "a";
@@ -212,6 +217,27 @@ let
             "herdrcore"
           ];
       msg = "the front's settings name every node by its WireGuard address and API";
+    }
+    {
+      ok =
+        frontSettings.forges.github == {
+          name = "GitHub";
+          url = "https://github.com";
+          apiUrl = "https://api.github.com";
+          clientId = "Iv1.example";
+          clientSecretFile = "/run/secrets/github";
+          slug = "example-workbench";
+          required = true;
+        }
+        && front.systemd.services ? "workbench-forge@"
+        && lib.hasInfix "/^workbench-forge@" front.security.polkit.extraConfig
+        && lib.elem "d /var/lib/workbench/forges 0755 root root -" front.systemd.tmpfiles.rules
+        && !(alone.systemd.services ? "workbench-forge@");
+      msg = "the front connects people's GitHub through its unit, and keeps their links";
+    }
+    {
+      ok = bob.hostPort == 5003 && template.hostPort == 5003;
+      msg = "a guest asks for forge credentials on its host port";
     }
     {
       ok =
