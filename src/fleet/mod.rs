@@ -22,6 +22,7 @@ pub mod disk;
 #[cfg(test)]
 pub(crate) mod fake;
 pub mod front;
+pub mod guests;
 mod http;
 pub mod moving;
 pub mod node;

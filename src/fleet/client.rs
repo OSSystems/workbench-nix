@@ -19,7 +19,7 @@ use workbench_model::fleet::{
 };
 use workbench_model::{is_user_name, is_workspace_name};
 
-use super::contract::StartAnswer;
+use super::contract::{CredentialRequest, StartAnswer};
 use super::http::{self, empty, json_body, stream_body};
 pub use super::http::{CallError, Conn};
 use super::{Endpoint, VERSION};
@@ -58,6 +58,8 @@ const QUICK: Duration = Duration::from_secs(10);
 const SLOW: Duration = Duration::from_secs(660);
 /// How long a sign-in link may take, the agent's minute and some.
 const OPEN_LINK: Duration = Duration::from_secs(100);
+/// How long a forge credential may take: the front may refresh it.
+const CREDENTIAL: Duration = Duration::from_secs(12);
 /// How long a disk stream's head may take; the stream takes what it does.
 const STREAM_HEAD: Duration = Duration::from_secs(60);
 /// The largest answer, but a disk's or a start's.
@@ -201,6 +203,17 @@ impl FrontClient {
             return Err(CallError::Refused { status: 400, error: format!("invalid workspace name {name:?}") });
         }
         http::call(&self.endpoint, Method::POST, &format!("/start/{name}"), empty(), Duration::from_secs(60), MAX_START)
+            .await
+    }
+
+    /// The owner's credential on the forge at `host`, for a workspace the
+    /// registry has on this node; or why there is none.
+    pub async fn forge_credential(&self, name: &str, host: &str) -> Result<crate::forge::Answer, CallError> {
+        if !is_workspace_name(name) {
+            return Err(CallError::Refused { status: 400, error: format!("invalid workspace name {name:?}") });
+        }
+        let body = json_body(&CredentialRequest { host: host.to_owned() });
+        http::call(&self.endpoint, Method::POST, &format!("/forge-credential/{name}"), body, CREDENTIAL, MAX_ANSWER)
             .await
     }
 }

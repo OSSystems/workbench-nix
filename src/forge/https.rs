@@ -99,6 +99,52 @@ where
     Ok(Answer { status, body: body.to_bytes() })
 }
 
+/// How long a streamed answer's head may take.
+const HEAD_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// Sends `req`, whose URI is a path, to the origin of `base`, its body and
+/// the answer's as streams, for git's packs however large: only the
+/// answer's head has a deadline.
+pub async fn stream(
+    base: &url::Url,
+    req: Request<axum::body::Body>,
+) -> anyhow::Result<axum::http::Response<hyper::body::Incoming>> {
+    let tls = match base.scheme() {
+        "https" => true,
+        "http" => false,
+        other => bail!("{other}: not HTTP"),
+    };
+    let host = base.host_str().with_context(|| format!("{base} has no host"))?.to_owned();
+    let port = base.port_or_known_default().with_context(|| format!("{base} has no port"))?;
+    let exchange = async {
+        let tcp = TcpStream::connect((host.as_str(), port)).await.with_context(|| format!("connecting to {host}"))?;
+        if tls {
+            let name = ServerName::try_from(host.clone()).with_context(|| format!("{host:?}"))?;
+            let stream = connector()?.connect(name, tcp).await.with_context(|| format!("TLS with {host}"))?;
+            send_on(stream, req).await
+        } else {
+            send_on(tcp, req).await
+        }
+    };
+    tokio::time::timeout(HEAD_TIMEOUT, exchange)
+        .await
+        .map_err(|_| anyhow::anyhow!("no answer within {}s", HEAD_TIMEOUT.as_secs()))?
+}
+
+async fn send_on<S>(
+    stream: S,
+    req: Request<axum::body::Body>,
+) -> anyhow::Result<axum::http::Response<hyper::body::Incoming>>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
+    let (mut sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new(stream)).await?;
+    tokio::spawn(async move {
+        let _ = conn.await;
+    });
+    Ok(sender.send_request(req).await?)
+}
+
 /// TLS with the system's CAs, as `SSL_CERT_FILE` or the usual places name
 /// them, made once.
 fn connector() -> anyhow::Result<TlsConnector> {

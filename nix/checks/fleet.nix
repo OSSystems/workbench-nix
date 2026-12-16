@@ -236,6 +236,10 @@ let
       msg = "the front connects people's GitHub through its unit, and keeps their links";
     }
     {
+      ok = bob.hostPort == 5003 && template.hostPort == 5003;
+      msg = "a guest asks for forge credentials on its host port";
+    }
+    {
       ok =
         alice == {
           name = "alice";

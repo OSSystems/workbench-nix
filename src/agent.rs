@@ -75,8 +75,9 @@ impl Reply {
     }
 }
 
-/// The agent, as root in the guest.
-pub async fn run(config_path: &Path) -> anyhow::Result<()> {
+/// The agent, as root in the guest; with `git_port`, git's way to the
+/// fleet's forges, on the guest's loopback.
+pub async fn run(config_path: &Path, git_port: u16) -> anyhow::Result<()> {
     let raw = hostutil::read_bounded(config_path, 1 << 20).with_context(|| config_path.display().to_string())?;
     let gc: GuestConfig = serde_json::from_slice(&raw).context("workspace.json")?;
     configure_hotplug();
@@ -86,6 +87,14 @@ pub async fn run(config_path: &Path) -> anyhow::Result<()> {
     let control_port = u32::try_from(gc.control_port).context("controlPort")?;
     let agent_port = u32::try_from(gc.agent_port).context("agentPort")?;
     tokio::spawn(report_stats(control_port));
+    if let (Ok(host_port @ 1..), 1..) = (u32::try_from(gc.host_port), git_port) {
+        match tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, git_port)).await {
+            Ok(git) => {
+                tokio::spawn(relay(git, move || vsock::dial(vsock::CID_HOST, host_port)));
+            }
+            Err(e) => eprintln!("git's port, {git_port}: {e}"),
+        }
+    }
     let listener = vsock::listen(agent_port)?;
     // The host's requests are answered while the apps wait for the owner.
     tokio::spawn({
@@ -253,6 +262,35 @@ fn configure_hotplug() {
     let path = "/sys/devices/system/memory/auto_online_blocks";
     if let Err(e) = std::fs::write(path, "online_movable") {
         eprintln!("{path}: {e}");
+    }
+}
+
+/// Relays each connection on `listener` to one `dial` opens, both ways:
+/// git's, on the guest's loopback, to the host's port for it.
+pub(crate) async fn relay<F, Fut, S>(listener: tokio::net::TcpListener, dial: F)
+where
+    F: Fn() -> Fut + Clone + Send + Sync + 'static,
+    Fut: std::future::Future<Output = io::Result<S>> + Send,
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
+    loop {
+        match listener.accept().await {
+            Ok((mut tcp, _)) => {
+                let dial = dial.clone();
+                tokio::spawn(async move {
+                    match dial().await {
+                        Ok(mut host) => {
+                            let _ = tokio::io::copy_bidirectional(&mut tcp, &mut host).await;
+                        }
+                        Err(e) => eprintln!("git's way to the host: {e}"),
+                    }
+                });
+            }
+            Err(e) => {
+                eprintln!("accepting git's connection: {e}");
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        }
     }
 }
 
@@ -605,5 +643,27 @@ mod tests {
         assert_eq!(serde_json::to_string(&ping).unwrap(), r#"{"openLinks":["t3code"],"exitCode":0}"#);
         let old: Reply = serde_json::from_str(r#"{"signIn":true,"exitCode":0}"#).unwrap();
         assert!(old.open_links.is_empty(), "an agent from before apps names none");
+    }
+
+    /// git's connections on the guest's loopback reach what `dial` opens,
+    /// both ways.
+    #[tokio::test]
+    async fn relays_git_to_the_host() {
+        let host = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let host_addr = host.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (mut conn, _) = host.accept().await.unwrap();
+            let mut buf = [0; 5];
+            conn.read_exact(&mut buf).await.unwrap();
+            conn.write_all(&[b"host:".as_slice(), &buf].concat()).await.unwrap();
+        });
+        let git = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let git_addr = git.local_addr().unwrap();
+        tokio::spawn(relay(git, move || tokio::net::TcpStream::connect(host_addr)));
+        let mut conn = tokio::net::TcpStream::connect(git_addr).await.unwrap();
+        conn.write_all(b"hello").await.unwrap();
+        let mut got = [0; 10];
+        conn.read_exact(&mut got).await.unwrap();
+        assert_eq!(&got, b"host:hello");
     }
 }

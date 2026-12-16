@@ -1,10 +1,13 @@
-//! Forges, such as GitHub: the front keeps each person's [`links`], and
-//! gives a node the owner's credential for git in a workspace. The
-//! exchange is a contract: see `docs/contracts.md`.
+//! Forges, such as GitHub: git in a workspace reaches one as its owner
+//! through its node's [`proxy`], which puts the owner's credential in each
+//! request; the guest never holds it. The node asks the front, which keeps
+//! each person's [`links`]. The exchange is a contract: see
+//! `docs/contracts.md`.
 
 pub mod github;
 pub mod https;
 pub mod links;
+pub mod proxy;
 
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};

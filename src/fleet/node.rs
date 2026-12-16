@@ -14,6 +14,9 @@
 //! | `GET` | `/workspaces/<ws>/console` | WebSocket to the shared serial console; `?viewer=<name>` |
 //! | `GET` | `/workspaces/<ws>/disk` | the disk of a stopped workspace, as [`super::disk`] streams it |
 //! | `PUT` | `/workspaces/<ws>/disk` | takes such a stream for a workspace made for a move; its sha256 |
+//!
+//! It also answers each running VM's guest on its `hostPort`, as
+//! [`super::guests`] says.
 
 use std::net::{IpAddr, Ipv4Addr};
 use std::path::{Path, PathBuf};
@@ -531,6 +534,9 @@ pub async fn serve(settings: NodeSettings) -> anyhow::Result<()> {
     let front = settings.front_address;
     let (listen, socket, group) = (settings.listen, settings.socket.clone(), settings.socket_group.clone());
     let dirs = settings.config_dirs();
+    let front_api: Arc<dyn super::guests::Front> =
+        Arc::new(super::client::FrontClient { endpoint: settings.front.clone() });
+    let guests = super::guests::serve(dirs.clone(), front_api);
     let ops: Arc<dyn NodeOps> = Arc::new(HostNode { settings });
     let app = router(ops, front, consoles.clone());
     let tcp = async {
@@ -553,6 +559,7 @@ pub async fn serve(settings: NodeSettings) -> anyhow::Result<()> {
         r = tcp => r.context("the API"),
         r = unix => r.context("the API's socket"),
         r = local => r.context("the shared consoles"),
+        r = guests => r.context("the guests' forge credentials"),
     }
 }
 

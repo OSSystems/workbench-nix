@@ -20,6 +20,10 @@ rec {
 
   controlPort = 5001;
   agentPort = 5002;
+  # Where git in a guest reaches the fleet's forges: the guest agent's port
+  # on its loopback, and the host's vsock port it relays to.
+  gitPort = 7920;
+  hostPort = 5003;
   # WireGuard's interface and port. Not `wb…`: vmkit matches every
   # workspace tap as `wb+`.
   wireguard = {
@@ -226,13 +230,35 @@ rec {
     mkdir -p $out/bin
     cat > $out/bin/workspace-agent <<EOF
     #!${pkgs.runtimeShell}
-    exec ${exe} guest-agent --config=/run/workspace/config/workspace.json
+    exec ${exe} guest-agent --config=/run/workspace/config/workspace.json${
+      lib.optionalString (forges != { }) " --git-port=${toString gitPort}"
+    }
     EOF
     chmod +x $out/bin/workspace-agent
+    ${lib.optionalString (forges != { }) "cp ${forgeGitconfig} $out/gitconfig"}
   '';
 
-  # The forges people connect, whose credentials git in a workspace asks for.
+  # The forges git in a workspace reaches through its node.
   forges = lib.filterAttrs (_: f: f != null) fleet.forges;
+  # git's settings for them in a guest, which its /etc/gitconfig and its
+  # threads' include: a forge's HTTPS and SSH URLs go to the agent's port,
+  # and on through the node, which puts the owner's credential in.
+  forgeGitconfig = pkgs.writeText "workbench-gitconfig" (
+    lib.concatMapStrings (
+      f:
+      let
+        base = lib.removeSuffix "/" f.url;
+        authority = builtins.head (builtins.match "[a-z]+://([^/]+).*" base);
+        host = builtins.head (builtins.match "([^:]+).*" authority);
+      in
+      ''
+        [url "http://127.0.0.1:${toString gitPort}/${authority}/"]
+        insteadOf = ${base}/
+        insteadOf = git@${host}:
+        insteadOf = ssh://git@${host}/
+      ''
+    ) (lib.attrValues forges)
+  );
 
   # An app's bundle, which the guest finds at config/apps/<id>: its
   # `bin/serve`, and `bin/open-link` if it signs browsers in.
@@ -305,7 +331,7 @@ rec {
       environment = fleet.environment // ws.environment;
       environmentFiles = [ ];
       secretsDir = secretsDirOf name ws;
-      inherit controlPort agentPort;
+      inherit controlPort agentPort hostPort;
     }
     // vmPaths
     // {
@@ -381,7 +407,7 @@ rec {
       # Unused on a node: the front keeps the secrets.
       inherit secretsRoot;
       inherit (fleet.network) nameservers;
-      inherit controlPort agentPort;
+      inherit controlPort agentPort hostPort;
       cpus = 0;
       closure = "${closure}/store-paths";
       registration = "${closure}/registration";

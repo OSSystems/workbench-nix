@@ -273,6 +273,11 @@ setup() {
     fi
   done
   cat /proc/sys/kernel/hostname >"$root/etc/hostname"
+  # git asks the host for forge credentials, as on the guest.
+  local include="path = /run/workspace/config/agent/gitconfig" gitconfig=$root/etc/gitconfig
+  if [ ! -L "$gitconfig" ] && ! { [ -f "$gitconfig" ] && [[ $(<"$gitconfig") == *"$include"* ]]; }; then
+    printf '[include]\n%s\n' "$include" >>"$gitconfig"
+  fi
 }
 
 # The base knows no one: the caller joins its accounts, with the groups of

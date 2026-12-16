@@ -60,4 +60,6 @@ assert config.environment.etc ? "wb/threads";
 assert
   config.environment.etc."t3code/policy.json".source
   == "/run/workspace/config/app/threads/t3code-policy.json";
+assert lib.hasInfix "path = /run/workspace/config/agent/gitconfig"
+  config.environment.etc.gitconfig.text;
 pkgs.writeText "guest" (builtins.unsafeDiscardStringContext config.system.build.toplevel.drvPath)

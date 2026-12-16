@@ -31,6 +31,14 @@ pub struct StartAnswer {
     pub user_ca: Option<B64>,
 }
 
+/// `POST /forge-credential/<ws>`'s body: the forge's host, as git names
+/// it. The answer is a [`crate::forge::Answer`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CredentialRequest {
+    pub host: String,
+}
+
 /// Bytes, as base64 in JSON.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]

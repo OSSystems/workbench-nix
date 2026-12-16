@@ -266,3 +266,47 @@ async fn the_list_of_a_fleet() {
     let views = s.f.nodes_view().await;
     assert_eq!(views.iter().map(|v| v.state).collect::<Vec<_>>(), [NodeState::Unreachable, NodeState::Up]);
 }
+
+/// Asks the front for a credential of `name` on the forge at `host`, as
+/// the node at `from` would.
+async fn credential(f: &Arc<Fleet>, from: &str, name: &str, host: &str) -> (StatusCode, serde_json::Value) {
+    let body = serde_json::json!({ "host": host }).to_string();
+    let req = Request::post(format!("/forge-credential/{name}"))
+        .header(VERSION_HEADER, VERSION)
+        .extension(ConnectInfo(format!("{from}:40000").parse::<SocketAddr>().unwrap()))
+        .body(Body::from(body))
+        .unwrap();
+    let resp = router(f.clone()).oneshot(req).await.unwrap();
+    let status = resp.status();
+    let body = axum::body::to_bytes(resp.into_body(), 1 << 20).await.unwrap();
+    (status, serde_json::from_slice(&body).unwrap_or_default())
+}
+
+/// A node gets the credential of its own workspace's owner, refused as a
+/// start is, from the owner's link, with where the forge is.
+#[tokio::test]
+async fn a_node_asks_for_its_workspace_owner_s_credential() {
+    let s = setup();
+    let (forge, _github) = crate::forge::github::fake::start(s.dir.path()).await;
+    let mut settings = s.f.settings.clone();
+    settings.forges.insert("github".into(), forge.clone());
+    let f = Arc::new(fleet(settings, &[&s.a, &s.b]));
+    let host = forge.host().unwrap();
+
+    let (status, a) = credential(&f, A, "alice", &host).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(a, serde_json::json!({"error": "not connected", "connect": "https://ws.test/forges"}));
+
+    let back = f.forge_callback("github");
+    f.links().connect(&forge, "github", "alice", "the-code", &back, jiff::Timestamp::now()).await.unwrap();
+    let (status, a) = credential(&f, A, "alice", &host).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        (&a["username"], &a["password"], &a["url"]),
+        (&"octocat".into(), &"ghu_1".into(), &forge.url.clone().into())
+    );
+
+    let (status, a) = credential(&f, B, "alice", &host).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "on node a, not b: {a}");
+    assert_eq!(credential(&f, A, "alice", "gitlab.com").await.1["error"], "unknown forge");
+}

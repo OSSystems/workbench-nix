@@ -132,6 +132,10 @@ enum Command {
         /// Workspace settings from the config share
         #[arg(long, default_value = "/run/workspace/config/workspace.json")]
         config: PathBuf,
+        /// The port on the guest's loopback where git reaches the fleet's
+        /// forges, through the host; 0 for none
+        #[arg(long, default_value_t = 0)]
+        git_port: u16,
     },
 }
 
@@ -248,7 +252,7 @@ fn run(args: Args) -> anyhow::Result<()> {
         }
         Command::Memory { status_file, behind, reserve_percent, reserve_min_gib } => rt()?
             .block_on(memoryd::run(memoryd::Options { dirs, status_file, behind, reserve_percent, reserve_min_gib })),
-        Command::GuestAgent { config } => rt()?.block_on(agent::run(&config)),
+        Command::GuestAgent { config, git_port } => rt()?.block_on(agent::run(&config, git_port)),
         Command::SelfService { command } => {
             let fleet = front()?;
             rt()?.block_on(async {

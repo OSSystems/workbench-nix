@@ -235,6 +235,11 @@ away from it. The answer has:
 - its SSH host key, a certificate for `<ws>.<domain>` signed now, and the
   user CA's public key
 
+`POST /forge-credential/<ws>`, with `{"host"}`, answers the owner's
+credential on that forge and the forge's address, refused as a start is.
+The node asks it for git in the guest, which reaches the forge through
+the node: see [contracts.md](contracts.md#forge-credentials).
+
 Any other request is refused with the reason.
 
 ## Starting a workspace
@@ -379,7 +384,8 @@ forgets its record. That frees its name.
   the front's. Every local user has the machine's WireGuard address, so
   `OUTPUT` owner rules keep a VM's user or nginx out, not the address.
 - A node broken into has its workspaces' disks, their secrets while they
-  run, and their host keys. It may lie about their state. It can't claim
+  run, their host keys, and their owners' forge credentials while they
+  run. It may lie about their state. It can't claim
   another workspace, reach another node or get another node's secrets.
 
 ## From one host to a front and a node
