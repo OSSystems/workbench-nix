@@ -34,6 +34,7 @@ from it.
   "appPort": 3773,
   "controlPort": 5001,
   "agentPort": 5002,
+  "hostPort": 5003,
   "apps": [
     { "id": "t3code", "name": "T3 Code", "port": 3773, "url": "https://alice--t3code.ws.example.com" }
   ]
@@ -49,6 +50,7 @@ from it.
 | `appPort` | The first app's port, or 0. Guests from before apps read it; nothing reads it now. |
 | `controlPort` | The vsock port on the host that the agent reports memory to. |
 | `agentPort` | The vsock port the agent listens on for the host. |
+| `hostPort` | The vsock port on the host where git in the guest reaches the fleet's forges, through its node; see [Forge credentials](#forge-credentials). |
 | `apps` | The apps the VM boots with: each one's `id`, `name`, `port` and `url`. An app with no address, which people reach from a terminal, has no `port` or `url`. An app whose `serve` starts what it runs and ends has `oneshot`. Its bundle is `config/apps/<id>`. |
 
 ## The shares
@@ -58,7 +60,7 @@ Besides `workspace.json`, the config share, `/run/workspace/config`, holds:
 | Path | What |
 |---|---|
 | `app` | The workspace's packages. `sw/` is on everyone's PATH. `bin/workspace-agent` starts `agent/bin/workspace-agent`. `bin/serve` only waits: guests set up before apps run it as the owner, and a newer workbench leaves it as it is. |
-| `agent` | The agent, `bin/workspace-agent`. A host from before the agent was separate shares no `agent`; its `app/bin/workspace-agent` is the agent. |
+| `agent` | The agent, `bin/workspace-agent`. A host from before the agent was separate shares no `agent`; its `app/bin/workspace-agent` is the agent. With forges in the fleet, also `gitconfig`, which sends git to the agent; see [Forge credentials](#forge-credentials). |
 | `apps/<id>` | An app's bundle: `bin/serve`, and `bin/open-link` when it signs browsers in. |
 | `store-paths`, `registration` | The closure of all of them, which the guest copies into its store. |
 | `authorized_keys/<owner>`, `environment` | The owner's SSH keys and the non-secret environment. |
@@ -231,3 +233,136 @@ app's `bin/open-link` as the owner, in their home, for at most 60 s, with:
 It replies with what the hook printed and its exit code. The hook prints
 one URL on the app's own origin, and the host checks that before it uses
 it.
+
+## Forge credentials
+
+A workspace reaches a forge, such as GitHub, as its owner, with no sign-in
+inside it. The person connects the forge once, in the web UI. Then git, in
+each of their workspaces, goes through its node, which puts the owner's
+credential in each request. The guest never holds the credential.
+
+### In the guest
+
+With forges in the fleet, the agent bundle starts the agent with
+`--git-port=7920`. The agent listens on `127.0.0.1:7920`, the guest's
+loopback, and relays each connection to the host's `hostPort` over vsock.
+
+The config share's `agent/gitconfig` sends git there. For GitHub it is:
+
+```ini
+[url "http://127.0.0.1:7920/github.com/"]
+insteadOf = https://github.com/
+insteadOf = git@github.com:
+insteadOf = ssh://git@github.com/
+```
+
+It reaches git everywhere in the workspace:
+
+- `nixosModules.guest` includes it in `/etc/gitconfig`. That covers git on
+  NixOS: T3 Code's server, which clones, the other apps and SSH sessions.
+- `wb-thread-exec` adds the same include to a root's `/etc/gitconfig` when
+  it sets the root up after a boot, unless that file is a link. That covers
+  the threads: T3 Code's terminals and agents.
+- git ignores an include whose file is missing, so a host without forges
+  changes nothing.
+
+git keeps the forge's own URLs: `git remote -v` says
+`https://github.com/…`, and the rewrite happens at each use. A forge's SSH
+URLs go there too, as T3 Code's clone tries SSH first. To keep SSH for a
+forge, use a host alias from `~/.ssh/config`, which the rewrite does not
+match.
+
+Anything in the guest can go through the agent, as the owner: the VM is
+the boundary, and everything in it, agents included, acts as the owner.
+Nothing in it can take the credential away.
+
+### The exchange
+
+Each connection is HTTP/1.1. A request's path names the forge by host, as
+git names it, then one of git's requests on a repository:
+
+| Request | |
+|---|---|
+| `GET /<host>/<repo>/info/refs?service=git-upload-pack` or `git-receive-pack` | goes on |
+| `POST /<host>/<repo>/git-upload-pack`, `git-receive-pack` | goes on |
+| `GET` or `POST /<host>/<repo>/…/info/lfs/…` | goes on, for Git LFS |
+| anything else | `403` |
+
+`<repo>` is at least an owner and a name, such as `acme/app.git`. The node
+sends a request on with `Authorization`, the owner's credential, and with
+the headers git's request may carry: `Accept`, `Accept-Encoding`,
+`Content-Encoding`, `Content-Length`, `Content-Type`, `Git-Protocol` and
+`User-Agent`. Bodies go both ways as streams. A redirect on the forge comes
+back as a path through the agent.
+
+When the node sends nothing on, it answers in `text/plain`, which git shows
+as `remote: <why>`:
+
+| Status | Why |
+|---|---|
+| `403` | `github.com isn't connected. Connect it at https://<domain>/forges` |
+| `403` | the forge refused the owner's token, which the node forgets |
+| `404` | the host isn't one of the fleet's forges |
+| `502` | the front or the forge didn't answer, or the front refused, with why |
+
+### On the host
+
+- `workbench-node` serves HTTP on `<vsock socket>_<hostPort>` for each
+  running VM. The socket is the VM user's, `0600`, as the memory daemon's
+  control socket is. cloud-hypervisor forwards the guest's connections
+  there, which only that VM reaches, so the socket names the workspace and
+  nothing in the request is trusted to.
+- It asks the front for the owner's credential, `POST /forge-credential/<ws>`
+  with the `host`. The front answers only for a workspace that the registry
+  has on the asking node and that isn't moving away from it, as for
+  `POST /start/<ws>`. Its answer has the credential and the forge's
+  address, or why there is none.
+- The node keeps a credential until 5 minutes before it ends. While the
+  front doesn't answer, it goes on with one that still works. When the
+  forge refuses a `GET`'s token, the node asks the front again and sends
+  the request once more.
+- A node broken into gets the credentials of its own workspaces' owners,
+  as it gets their secrets.
+
+### On the front
+
+`fleet.forges.github` names the fleet's GitHub App: its client ID, its
+slug, and its client secret in a file on the front, root's. Its `url` and
+`apiUrl` are GitHub's unless set. The App:
+
+- has user tokens that expire, GitHub's default: an access token lasts 8
+  hours, a refresh token 6 months;
+- calls back to `https://<domain>/forges/github/callback`;
+- may read and write Contents and Workflows, and read Metadata. Without
+  Workflows, GitHub refuses a push that changes `.github/workflows`;
+- is installed on the organization's repositories. A person's own
+  repositories need it on their account too.
+
+A token reaches only what the App's permissions, its installations and
+the person's own access all allow.
+
+- Git accounts, `/forges` in the user's menu, connects and disconnects
+  each forge of the fleet. It says as whom each is connected, and links to
+  installing the App on the person's account.
+- With `required`, the default, a person connects GitHub before making a
+  workspace or opening an app of one. New workspace, the list and an app's
+  open page ask for it first, the UI refuses the rest until then, and
+  Connect comes back to where they were.
+- Connecting is GitHub's web flow. `workbench-web` hands the callback's
+  code to root in `self-service/requests/<person>.forge.json`, and runs
+  `workbench-forge@<person>`, which exchanges it with the App's secret.
+- `<stateDir>/forges/github/<person>.json`, root's, `0600`, holds the
+  refresh token, and the access token until 5 minutes before it ends.
+  `<person>.account.json`, `0644`, holds their login there and since when,
+  for the web UI. The person is their single sign-on user, the name their
+  workspaces have as `owner`. A workspace can't be named `forges`.
+- Each refresh gives a new refresh token. The front refreshes under a lock
+  per person, and writes the new token before it answers.
+- Disconnecting deletes both files and revokes the App's grant at GitHub.
+
+### Later
+
+- `gh`, for T3 Code's pull requests. It talks to GitHub's API, which the
+  node doesn't carry, and T3 Code puts its own `gh` first on its `PATH`.
+  Until then, `gh auth login` in the workspace signs it in.
+- GitHub Enterprise Server, GitLab and Forgejo.
