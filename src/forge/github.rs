@@ -1,6 +1,6 @@
 //! A GitHub App's side of a person's link: the exchange of the code they
 //! bring back from signing in, the refresh of their tokens, their login,
-//! and the revocation of the App's grant.
+//! and the revocation of a token.
 
 use anyhow::{Context, bail};
 use axum::http::Method;
@@ -130,10 +130,10 @@ impl<'a> App<'a> {
         Ok(user.login)
     }
 
-    /// Revokes the App's grant to the person whose token this is: every
-    /// token of theirs stops working.
+    /// Revokes one token. The person's other tokens, such as another
+    /// front's, keep working.
     pub async fn revoke(&self, access_token: &str) -> anyhow::Result<()> {
-        let url = format!("{}/applications/{}/grant", self.forge.api_url.trim_end_matches('/'), self.forge.client_id);
+        let url = format!("{}/applications/{}/token", self.forge.api_url.trim_end_matches('/'), self.forge.client_id);
         let auth = basic(&self.forge.client_id, &self.secret);
         let body = serde_json::to_vec(&serde_json::json!({ "access_token": access_token }))?;
         let mut headers = api_headers(&auth);
@@ -175,8 +175,8 @@ pub fn is_token(s: &str) -> bool {
 
 #[cfg(test)]
 pub(crate) mod fake {
-    //! A GitHub that gives out tokens for one code and one refresh token at
-    //! a time, as the real one does, on `127.0.0.1`.
+    //! A GitHub that gives out tokens for one code at a time, and for each
+    //! refresh token once, as the real one does, on `127.0.0.1`.
 
     use std::sync::{Arc, Mutex};
 
@@ -191,11 +191,12 @@ pub(crate) mod fake {
     pub struct Fake {
         /// The code a person brings back.
         pub code: String,
-        /// The one refresh token that works.
-        pub refresh: String,
+        /// The refresh tokens that work: one for each front a person
+        /// connected.
+        pub refreshes: Vec<String>,
         /// How many tokens it gave.
         pub issued: u32,
-        /// The tokens whose grants were revoked.
+        /// The tokens revoked.
         pub revoked: Vec<String>,
         /// Whether its tokens expire.
         pub expiring: bool,
@@ -209,7 +210,7 @@ pub(crate) mod fake {
         let app = axum::Router::new()
             .route("/login/oauth/access_token", post(token))
             .route("/api/user", get(user))
-            .route("/api/applications/{client}/grant", delete(revoke))
+            .route("/api/applications/{client}/token", delete(revoke))
             .with_state(shared.clone());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
@@ -235,7 +236,8 @@ pub(crate) mod fake {
             return Json(serde_json::json!({"error": "incorrect_client_credentials"}));
         }
         let good = if get("grant_type") == "refresh_token" {
-            !s.refresh.is_empty() && get("refresh_token") == s.refresh
+            let spent = s.refreshes.iter().position(|r| *r == get("refresh_token"));
+            spent.map(|i| s.refreshes.remove(i)).is_some()
         } else {
             !s.code.is_empty() && get("code") == s.code && get("redirect_uri").ends_with("/forges/github/callback")
         };
@@ -248,11 +250,12 @@ pub(crate) mod fake {
         if !s.expiring {
             return Json(serde_json::json!({"access_token": format!("gho_{n}"), "token_type": "bearer"}));
         }
-        s.refresh = format!("ghr_{n}");
+        let refresh = format!("ghr_{n}");
+        s.refreshes.push(refresh.clone());
         Json(serde_json::json!({
             "access_token": format!("ghu_{n}"),
             "expires_in": 28800,
-            "refresh_token": s.refresh,
+            "refresh_token": refresh,
             "refresh_token_expires_in": 15_897_600,
             "token_type": "bearer",
         }))

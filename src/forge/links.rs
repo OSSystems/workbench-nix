@@ -176,34 +176,44 @@ impl Links {
         let mut link = Link { login, connected_at: now, ..Link::default() };
         link.take(tokens);
         self.write(id, person, &link)?;
-        // Another account of theirs keeps no grant it was linked with.
+        // The tokens of another account of theirs go.
         if let Some(old) = replaced.filter(|old| old.login != link.login)
-            && let Err(e) = app.revoke(&old.access_token).await
+            && let Err(e) = revoke(&app, &old, now).await
         {
-            eprintln!("revoking {person}'s grant as {} on {id}: {e:#}", old.login);
+            eprintln!("revoking {person}'s tokens as {} on {id}: {e:#}", old.login);
         }
         Ok(Account { login: link.login, connected_at: now })
     }
 
-    /// Unlinks `person` from forge `id`, and revokes the App's grant to
-    /// them, so none of their tokens works.
+    /// Unlinks `person` from forge `id`, and revokes the tokens this front
+    /// held for them. Their tokens on other fronts keep working.
     pub async fn disconnect(&self, forge: &Forge, id: &str, person: &str, now: Timestamp) -> anyhow::Result<()> {
         let _held = self.lock(id, person).await?;
         let Some(link) = self.read(id, person)? else { return Ok(()) };
         self.remove(id, person)?;
-        let app = App::new(forge)?;
-        let token = match &link.refresh_token {
-            Some(refresh) if !link.fresh(now) => match app.refresh(refresh, now).await {
-                Ok(t) => t.access_token,
-                Err(_) => link.access_token,
-            },
-            _ => link.access_token,
-        };
-        if let Err(e) = app.revoke(&token).await {
-            eprintln!("revoking {person}'s grant on {id}: {e:#}");
+        if let Err(e) = revoke(&App::new(forge)?, &link, now).await {
+            eprintln!("revoking {person}'s tokens on {id}: {e:#}");
         }
         Ok(())
     }
+}
+
+/// Revokes the tokens `link` holds and no other: its access token, and the
+/// one its refresh token is spent on, which ends that refresh token.
+async fn revoke(app: &App<'_>, link: &Link, now: Timestamp) -> anyhow::Result<()> {
+    let access =
+        if link.expires_at.is_none_or(|end| end > now) { app.revoke(&link.access_token).await } else { Ok(()) };
+    if let Some(refresh) = &link.refresh_token
+        && link.refresh_expires_at.is_none_or(|end| end > now)
+    {
+        match app.refresh(refresh, now).await {
+            Ok(spent) => app.revoke(&spent.access_token).await?,
+            // It no longer works.
+            Err(Failure::Refused(_)) => {}
+            Err(e @ Failure::Unreachable(_)) => return Err(anyhow!("{e}")),
+        }
+    }
+    access
 }
 
 #[cfg(test)]
@@ -251,7 +261,7 @@ mod tests {
         assert!(links.account("github", "alice").is_some());
 
         // A refresh token GitHub no longer takes ends the link.
-        fake.lock().unwrap().refresh = "ghr_other".into();
+        fake.lock().unwrap().refreshes.clear();
         assert_eq!(links.credential(&forge, "github", "alice", page, much_later).await, Answer::not_connected(page));
         assert_eq!(links.account("github", "alice"), None);
 
@@ -259,9 +269,31 @@ mod tests {
         links.connect(&forge, "github", "alice", "the-code", cb, now).await.unwrap();
         links.disconnect(&forge, "github", "alice", now).await.unwrap();
         assert_eq!(links.account("github", "alice"), None);
-        assert_eq!(fake.lock().unwrap().revoked, ["ghu_3"]);
+        // Its access token, and the one its refresh token was spent on.
+        assert_eq!(fake.lock().unwrap().revoked, ["ghu_3", "ghu_4"]);
         links.disconnect(&forge, "github", "alice", now).await.unwrap();
         assert!(links.connect(&forge, "../x", "alice", "c", cb, now).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn disconnect_spares_other_fronts() {
+        let dir = tempfile::tempdir().unwrap();
+        let (forge, fake) = fake::start(dir.path()).await;
+        let (here, there) = (Links::new(&dir.path().join("here")), Links::new(&dir.path().join("there")));
+        let now: Timestamp = "2026-12-16T12:00:00Z".parse().unwrap();
+        let (cb, page) = ("https://ws.test/forges/github/callback", "https://ws.test/forges");
+        here.connect(&forge, "github", "alice", "the-code", cb, now).await.unwrap();
+        fake.lock().unwrap().code = "the-code".into();
+        there.connect(&forge, "github", "alice", "the-code", cb, now).await.unwrap();
+
+        here.disconnect(&forge, "github", "alice", now).await.unwrap();
+        assert_eq!(fake.lock().unwrap().revoked, ["ghu_1", "ghu_3"]);
+        // The other front's refresh token still works.
+        let later: Timestamp = "2026-12-16T19:56:00Z".parse().unwrap();
+        assert_eq!(
+            there.credential(&forge, "github", "alice", page, later).await,
+            Answer::credential(&forge.url, "octocat", "ghu_4", Some("2026-12-17T03:56:00Z".parse().unwrap()))
+        );
     }
 
     #[tokio::test]
