@@ -358,7 +358,9 @@ the person's own access all allow.
   workspaces have as `owner`. A workspace can't be named `forges`.
 - Each refresh gives a new refresh token. The front refreshes under a lock
   per person, and writes the new token before it answers.
-- Disconnecting deletes both files and revokes the App's grant at GitHub.
+- Disconnecting deletes both files and revokes, at GitHub, the access
+  token and one more that the refresh token is spent on, which ends it.
+  The person's tokens on other fronts that share the App keep working.
 
 ### Later
 

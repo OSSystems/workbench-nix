@@ -90,13 +90,13 @@ let
             self.answer(404, {})
 
         def do_DELETE(self):
-            if urlsplit(self.path).path != "/api/applications/Iv1.test/grant":
+            if urlsplit(self.path).path != "/api/applications/Iv1.test/token":
                 return self.answer(404, {})
             token = json.loads(self.body() or b"{}").get("access_token")
             with lock:
                 state["revoked"].append(token)
                 if token == state["token"]:
-                    state["token"] = state["refresh"] = None
+                    state["token"] = None
             self.send_response(204)
             self.end_headers()
 
@@ -318,11 +318,12 @@ pkgs.testers.runNixOSTest {
           assert clone("/tmp/c5").split() == ["hello", "again"], "with the push"
           host.succeed("systemctl start workbench-front.service")
 
-      with subtest("once she disconnects it, git can't, and the forge revoked the grant"):
+      with subtest("once she disconnects it, git can't, and the forge revoked its tokens"):
           out = host.succeed(f"{ui} -D - -o /dev/null -X POST -H 'Origin: https://ws.test' -H 'Accept: text/html' --data forge=github http://ui/api/disconnect-forge")
           assert re.search(r"(?im)^location: /forges\s*$", out), out
           host.succeed("test ! -e /var/lib/workbench/forges/github/alice.json")
-          assert json.loads(forge.succeed("curl -sf http://localhost/state"))["revoked"] == ["ghu_1"]
+          # Its token, and the one its refresh token was spent on.
+          assert json.loads(forge.succeed("curl -sf http://localhost/state"))["revoked"] == ["ghu_1", "ghu_2"]
           out = guest_fails(f"GIT_TERMINAL_PROMPT=0 {git} clone -q {repo} /tmp/c4")
           assert "remote: ${forge} isn't connected" in out, out
     '';

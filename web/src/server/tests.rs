@@ -1191,7 +1191,7 @@ async fn fake_github() -> String {
             }),
         )
         .route("/api/user", get(|| async { axum::Json(serde_json::json!({"login": "octocat"})) }))
-        .route("/api/applications/{client}/grant", delete(|| async { StatusCode::NO_CONTENT }));
+        .route("/api/applications/{client}/token", delete(|| async { StatusCode::NO_CONTENT }));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move { axum::serve(listener, app).await });

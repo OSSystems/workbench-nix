@@ -375,7 +375,7 @@ GitHub. Each shows Connect, or the person's login there with Disconnect.
   The UI writes it in a request and runs `workbench-forge@<person>`, which
   exchanges it as root. The UI never holds a token.
 - Disconnect runs the same unit, which deletes the link and revokes the
-  App's grant.
+  tokens it held. The person's tokens on other fronts keep working.
 
 A forge with `required`, the default, comes first. Until the person
 connects it, New workspace, the list and an app's open page show it with
