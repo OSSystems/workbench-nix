@@ -1,8 +1,9 @@
 # Forges: alice connects one in the web UI, and git in her workspace clones
-# and pushes a private repository as her through its node, on NixOS and in a
-# T3 thread, from HTTP and SSH URLs. The guest reaches neither the forge nor
-# her token; git goes on while the front is away; until she connects the
-# forge, and once she disconnects it, git says where to connect it.
+# and pushes a private repository as her through its node, on NixOS, in an
+# app and in a T3 thread, from HTTP and SSH URLs. The guest reaches neither
+# the forge nor her token; git goes on while the front is away; until she
+# connects the forge, and once she disconnects it, git says where to
+# connect it.
 {
   pkgs,
   flake,
@@ -312,6 +313,15 @@ pkgs.testers.runNixOSTest {
           # The token never reaches the guest.
           kept = guest("grep -rlsI ghu_ /home/alice /tmp /etc/gitconfig || true")
           assert kept.strip() == "", kept
+
+      with subtest("an app's git goes through its node on a NixOS from before the include"):
+          guest("timeout 600 sh -c 'until systemctl is-active workspace-app-t3code.service; do sleep 5; done'")
+          env = guest("systemctl show -P Environment workspace-app-t3code.service").split()
+          app = " ".join(e for e in env if e.startswith("GIT_CONFIG_"))
+          assert app == "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=include.path GIT_CONFIG_VALUE_0=/run/workspace/config/agent/gitconfig", env
+          # GIT_CONFIG_NOSYSTEM skips /etc/gitconfig, which has no include on such a NixOS.
+          out = guest(f"rm -rf /tmp/c6 && env GIT_CONFIG_NOSYSTEM=1 {app} {git} clone -q git@${forge}:alice/private.git /tmp/c6 && cat /tmp/c6/README")
+          assert out.split() == ["hello", "again"], out
 
       with subtest("with the front away, git goes on with the token its node keeps"):
           host.succeed("systemctl stop workbench-front.service")

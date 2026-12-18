@@ -83,6 +83,8 @@ their home, with:
 - the environment and secret environment files;
 - the packages first on `PATH`;
 - `XDG_RUNTIME_DIR` of the owner's user manager, and ordered after it;
+- git's include of `agent/gitconfig`, in `GIT_CONFIG_COUNT`,
+  `GIT_CONFIG_KEY_0` and `GIT_CONFIG_VALUE_0`;
 - `APP_PORT` and `APP_URL`, for an app with an address.
 
 A server has `Restart=always`. A oneshot app is `Type=oneshot` with
@@ -258,8 +260,12 @@ insteadOf = ssh://git@github.com/
 
 It reaches git everywhere in the workspace:
 
-- `nixosModules.guest` includes it in `/etc/gitconfig`. That covers git on
-  NixOS: T3 Code's server, which clones, the other apps and SSH sessions.
+- The agent puts the include in each app's environment. That covers the
+  apps, among them T3 Code's server, which clones, from the restart that
+  brings the agent, whatever the owner's NixOS.
+- `nixosModules.guest` includes it in `/etc/gitconfig`. That covers the
+  rest of NixOS, such as SSH sessions, once the owner's NixOS has a module
+  from after forges.
 - `wb-thread-exec` adds the same include to a root's `/etc/gitconfig` when
   it sets the root up after a boot, unless that file is a link. That covers
   the threads: T3 Code's terminals and agents.

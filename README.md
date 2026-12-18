@@ -775,9 +775,9 @@ installations and the person's own access all allow.
 
 In a workspace:
 
-- git on NixOS and in T3 Code's threads sends GitHub's URLs, HTTPS and
-  SSH, to the guest agent on `127.0.0.1:7920`, which relays them to the
-  node. `git remote -v` still says `https://github.com/…`.
+- git in T3 Code, in its threads and on NixOS sends GitHub's URLs, HTTPS
+  and SSH, to the guest agent on `127.0.0.1:7920`, which relays them to
+  the node. `git remote -v` still says `https://github.com/…`.
 - T3 Code's clone, which tries SSH first, works the first time.
 - The node keeps the token until 5 minutes before it ends, so git goes on
   while the front is away.
@@ -785,8 +785,9 @@ In a workspace:
   `remote: github.com isn't connected. Connect it at https://<domain>/forges`.
 
 A workspace made before this gets the agent's part at its next restart,
-and its threads use it then. git on its NixOS uses it once its owner
-updates the `workbench` input of `/etc/nixos` and rebuilds.
+and T3 Code and its threads use it then. git in a shell on its NixOS uses
+it once its owner updates the `workbench` input of `/etc/nixos` and
+rebuilds.
 
 `gh`, which T3 Code's pull requests use, talks to GitHub's API, which
 the node doesn't carry: `gh auth login` in the workspace signs it in.

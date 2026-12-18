@@ -233,7 +233,8 @@ It holds:
 - `bin/serve`. The guest agent runs it at every boot as the owner, as a
   unit of its own, `workspace-app-<id>`. An app with an address gets
   `APP_PORT` and `APP_URL`. `XDG_RUNTIME_DIR` points at the owner's user
-  manager, which lingers.
+  manager, which lingers. Its environment includes the forges' git
+  settings, so its git reaches them through the agent.
 - `bin/open-link`, if the app has a sign-in of its own. It prints a
   one-time link that signs a browser in to the app.
 
