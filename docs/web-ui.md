@@ -123,6 +123,11 @@ check gets the two names and the browser's cookies. Then it:
 The app never sees the SSO cookie. Code running in a workspace therefore
 can't replay it against the UI or another workspace.
 
+nginx tells the app the request came over https, in `X-Forwarded-Proto`,
+even when a proxy in front of it terminates TLS and nginx sees http.
+Browsers always come over https, and T3 Code checks that a DPoP proof
+names the URL it was sent to.
+
 #### An app's own clients
 
 A desktop or phone app can't sign on. It has no browser to follow
