@@ -202,7 +202,11 @@ pkgs.testers.runNixOSTest {
         cores = 4;
         diskSize = 40960;
       };
-      networking.firewall.allowedTCPPorts = [ 443 ];
+      # 80 for what a proxy that terminates TLS forwards.
+      networking.firewall.allowedTCPPorts = [
+        80
+        443
+      ];
       environment.systemPackages = [
         pkgs.openssh
         pkgs.jq
