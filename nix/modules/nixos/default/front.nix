@@ -131,6 +131,8 @@ let
     "/" = {
       proxyPass = "http://$workbench_upstream";
       proxyWebsockets = true;
+      # The recommended headers say `$scheme`, which is http behind a proxy that terminates TLS.
+      recommendedProxySettings = false;
       extraConfig = ''
         auth_request /_workbench/authz;
         auth_request_set $workbench_user $upstream_http_x_workbench_user;
@@ -139,6 +141,13 @@ let
         auth_request_set $workbench_upstream $upstream_http_x_workbench_upstream;
         error_page 401 = @workbench_sign_in;
         error_page 403 = @workbench_denied;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        # The browser's https, which T3 Code's own clients sign their requests' URLs with (DPoP).
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Forwarded-Server $hostname;
         proxy_set_header Cookie $workbench_cookie;
         # An app's cookies are its host's: one for the whole domain could
         # stand in for the single sign-on cookie.

@@ -22,6 +22,40 @@ let
       -days 3650 -extfile ext -out $out/server.crt
   '';
 
+  # T3 Code's desktop app's token exchange: a one-time link's token, with a
+  # DPoP proof for the URL it sees.
+  dpopToken = pkgs.writeText "dpop-token.py" ''
+    import base64, json, sys, time, urllib.error, urllib.parse, urllib.request, uuid
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
+
+    def b64(data):
+        return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+    def part(obj):
+        return b64(json.dumps(obj, separators=(",", ":")).encode())
+
+    url, htu, token = sys.argv[1:]
+    key = ec.generate_private_key(ec.SECP256R1())
+    n = key.public_key().public_numbers()
+    jwk = {"kty": "EC", "crv": "P-256", "x": b64(n.x.to_bytes(32, "big")), "y": b64(n.y.to_bytes(32, "big"))}
+    claims = {"htm": "POST", "htu": htu, "jti": str(uuid.uuid4()), "iat": int(time.time())}
+    signed = part({"typ": "dpop+jwt", "alg": "ES256", "jwk": jwk}) + "." + part(claims)
+    r, s = decode_dss_signature(key.sign(signed.encode(), ec.ECDSA(hashes.SHA256())))
+    proof = signed + "." + b64(r.to_bytes(32, "big") + s.to_bytes(32, "big"))
+    body = urllib.parse.urlencode({
+        "grant_type": "urn:ietf:params:oauth:grant-type:token-exchange",
+        "subject_token": token,
+        "subject_token_type": "urn:t3:params:oauth:token-type:environment-bootstrap",
+        "requested_token_type": "urn:ietf:params:oauth:token-type:access_token",
+    }).encode()
+    try:
+        print(urllib.request.urlopen(urllib.request.Request(url, body, {"DPoP": proof})).read().decode())
+    except urllib.error.HTTPError as e:
+        sys.exit(f"{e.code} {e.read().decode()}")
+  '';
+
   # 1000 MiB held for ten minutes.
   hog = pkgs.writeShellScriptBin "hog" ''
     exec ${pkgs.python3Minimal}/bin/python3 -c 'import time; x = b"x" * (1000 << 20); time.sleep(600)'
@@ -168,7 +202,11 @@ pkgs.testers.runNixOSTest {
         cores = 4;
         diskSize = 40960;
       };
-      networking.firewall.allowedTCPPorts = [ 443 ];
+      # 80 for what a proxy that terminates TLS forwards.
+      networking.firewall.allowedTCPPorts = [
+        80
+        443
+      ];
       environment.systemPackages = [
         pkgs.openssh
         pkgs.jq
@@ -290,8 +328,9 @@ pkgs.testers.runNixOSTest {
           clientSecretFile = "${pkgs.writeText "client-secret" "test-client-secret"}";
           cookieSecretFile = "${pkgs.writeText "cookie-secret" "0123456789abcdef0123456789abcdef"}";
         };
+        # Plain http too, which nginx sees behind a proxy that terminates TLS.
         virtualHost = {
-          forceSSL = true;
+          addSSL = true;
           sslCertificate = "${certs}/server.crt";
           sslCertificateKey = "${certs}/server.key";
         };
@@ -389,7 +428,7 @@ pkgs.testers.runNixOSTest {
         environment.systemPackages = [
           pkgs.curl
           pkgs.jq
-          pkgs.python3
+          (pkgs.python3.withPackages (p: [ p.cryptography ]))
           pkgs.openssh
           agents.herdr
           agents.herdr-core
@@ -673,6 +712,18 @@ pkgs.testers.runNixOSTest {
         assert status_code(f"{url('alice')}/api/auth/session") == "302"
         assert '"authenticated":true' not in client.succeed(f"curl -s -H 'Authorization: Bearer nope' {url('alice')}/api/auth/session")
         assert '"authenticated":true' not in client.succeed(f"curl -s {bearer} {url('bob')}/api/auth/session")
+
+    with subtest("T3 Code's desktop app pairs behind a proxy that terminates TLS"):
+        # Its DPoP proof names the https URL it sees; nginx sees http.
+        desktop = json.loads(client.succeed(
+            f"curl -sf {as_user('alice')} -H 'Accept: application/json' -H 'Origin: https://${domain}' "
+            "-d ws=alice -d app=t3code https://${domain}/api/desktop-link"
+        ))
+        token = urllib.parse.unquote(desktop.removeprefix(prefix))
+        exchanged = json.loads(client.succeed(
+            f"python3 ${dpopToken} http://alice--t3code.${domain}/oauth/token {url('alice')}/oauth/token {token}"
+        ))
+        assert exchanged["token_type"] == "DPoP", exchanged
 
     # A person's computer: a user of the client's, alice or bob, who runs
     # what they would in a terminal, without one.
