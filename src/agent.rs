@@ -205,8 +205,9 @@ async fn owner_of(name: &str) -> Owner {
 
 /// `systemd-run`'s arguments for an app's unit, `workspace-app-<id>`: its
 /// bundle's `bin/serve`, as the owner in their home, with the workspace's
-/// environment and secrets, their user manager's runtime directory, and
-/// `APP_PORT` and `APP_URL` for an app with an address. systemd restarts a
+/// environment and secrets, their user manager's runtime directory, git's
+/// include of the forges' settings, and `APP_PORT` and `APP_URL` for an
+/// app with an address. systemd restarts a
 /// server when it ends; a oneshot app's `serve` starts what it runs, such
 /// as user services, and its unit stays active once it is done.
 pub(crate) fn app_unit_argv(gc: &GuestConfig, app: &GuestApp, owner: &Owner) -> Vec<String> {
@@ -229,6 +230,10 @@ pub(crate) fn app_unit_argv(gc: &GuestConfig, app: &GuestApp, owner: &Owner) -> 
         "--property=EnvironmentFile=-/run/workspace/secrets/environment".into(),
         format!("--setenv=PATH={path}"),
         format!("--setenv=WORKSPACE_URL={}", gc.url),
+        // The forges' git settings, also where the guest's /etc/gitconfig predates them.
+        "--setenv=GIT_CONFIG_COUNT=1".into(),
+        "--setenv=GIT_CONFIG_KEY_0=include.path".into(),
+        format!("--setenv=GIT_CONFIG_VALUE_0={GUEST_CONFIG}/agent/gitconfig"),
     ]
     .into();
     if app.oneshot {
@@ -564,6 +569,9 @@ mod tests {
             "--property=Restart=always",
             "--property=After=user@1000.service",
             "--setenv=XDG_RUNTIME_DIR=/run/user/1000",
+            "--setenv=GIT_CONFIG_COUNT=1",
+            "--setenv=GIT_CONFIG_KEY_0=include.path",
+            "--setenv=GIT_CONFIG_VALUE_0=/run/workspace/config/agent/gitconfig",
         ] {
             assert!(argv.iter().any(|a| a == want), "{want} missing from {argv:?}");
         }
