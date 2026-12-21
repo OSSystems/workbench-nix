@@ -438,6 +438,11 @@ in
       internal = true;
       description = "vmkit's source, which workbench builds against; `nixosModules.default` sets it.";
     };
+    cloudHypervisor = mkOption {
+      type = types.package;
+      internal = true;
+      description = "cloud-hypervisor, which every workspace runs; `nixosModules.default` sets it to the one from nixpkgs-unstable, as nixpkgs 26.05's is marked insecure in 26.11.";
+    };
     package = mkOption {
       type = types.nullOr types.package;
       default = null;

@@ -281,7 +281,7 @@ rec {
 
   # The paths every VM's config names.
   vmPaths = {
-    cloudHypervisor = lib.getExe pkgs.cloud-hypervisor;
+    cloudHypervisor = lib.getExe fleet.cloudHypervisor;
     virtiofsd = lib.getExe pkgs.virtiofsd;
     qemuImg = lib.getExe' pkgs.qemu-utils "qemu-img";
     firmware = "${pkgs.OVMF-cloud-hypervisor.fd}/FV/CLOUDHV.fd";

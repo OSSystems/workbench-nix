@@ -95,6 +95,7 @@ in
           package = lib.mkDefault t3code;
           herdr.package = lib.mkDefault agents.herdr;
           herdrCore.package = lib.mkDefault agents.herdr-core;
+          cloudHypervisor = inputs.nixpkgs-unstable.legacyPackages.${system}.cloud-hypervisor;
           vmkitSource = inputs.vmkit;
         };
       }

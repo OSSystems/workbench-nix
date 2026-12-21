@@ -10,6 +10,9 @@
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+    # cloud-hypervisor, newer than nixos-26.05's: nixpkgs 26.11 marks 53.1
+    # insecure, and a node may use that nixpkgs.
+    nixpkgs-unstable.url = "github:NixOS/nixpkgs/nixos-unstable";
     vmkit = {
       url = "github:OSSystems/vmkit-nix";
       inputs.nixpkgs.follows = "nixpkgs";
