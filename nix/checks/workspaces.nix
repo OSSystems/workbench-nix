@@ -707,6 +707,12 @@ pkgs.testers.runNixOSTest {
 
         assert upgrade(ticket) == "101"
         assert upgrade("nope") == "401", "the app says no"
+        # Its signed URLs carry their credential in the path, as a video
+        # element's and an upload's do: the app says no, not the front.
+        assert status_code(f"{url('alice')}/api/assets/nope.nope/a.mp4") == "404"
+        assert status_code(f"-X POST -H 'Content-Type: image/png' --data-binary x {url('alice')}/api/attachments/upload/nope.nope") == "404"
+        assert status_code(f"{url('alice')}/api/assets/") == "302", "nothing signed"
+        assert status_code(f"'{url('alice')}/api/voice/synthesis/audio?token=nope'") != "302", "read-aloud audio's token"
         # Without one, single sign-on as before; with another's, the app
         # says no, and the token is alice's workspace's only.
         assert status_code(f"{url('alice')}/api/auth/session") == "302"

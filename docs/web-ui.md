@@ -145,7 +145,12 @@ one named, when the request is one of these:
   which takes a one-time link's token.
 - A request with one of the app's `headers` or `query` parameters, not
   empty. For T3 Code these are `Authorization`, a bearer or DPoP-bound
-  token, and `wsTicket`, a WebSocket's.
+  token, `wsTicket`, a WebSocket's, and `token`, the audio it reads aloud.
+- A request below one of the app's `signedPaths`, with something there: a
+  signed URL, whose path carries its credential. Media elements and
+  uploads send no header. For T3 Code these are `/api/assets`, its images,
+  videos and files, and `/api/attachments/upload`, where an attachment's
+  bytes go.
 - A CORS preflight: `OPTIONS` with `Access-Control-Request-Method`. It
   carries no credential and shows nothing.
 
