@@ -548,6 +548,9 @@ async fn an_apps_own_clients() {
         ("GET", "/.well-known/t3/environment", None, "its discovery"),
         ("POST", "/oauth/token", None, "its token exchange"),
         ("GET", "/ws?wsTicket=t", None, "a WebSocket's ticket"),
+        ("GET", "/api/voice/synthesis/audio?token=t", None, "read-aloud audio's"),
+        ("GET", "/api/assets/t/a.mp4", None, "a signed URL, as a video element's"),
+        ("POST", "/api/attachments/upload/t.s", None, "an upload's"),
         ("OPTIONS", "/api/auth/session", Some(("access-control-request-method", "GET")), "a preflight"),
     ] {
         let (code, _, _) = send(authz_router(s.clone()), ask("alice", "t3code", method, uri, with)).await;
@@ -558,6 +561,7 @@ async fn an_apps_own_clients() {
         ("alice", "t3code", "/api/auth/session", Some(("authorization", "")), "an empty one"),
         ("alice", "t3code", "/ws?wsTicket=", None, "an empty ticket"),
         ("alice", "t3code", "/oauth/token/more", None, "only the path"),
+        ("alice", "t3code", "/api/assets/", None, "nothing signed"),
         ("alice", "herdr", "/", bearer, "an app without clients of its own"),
         ("nobody", "t3code", "/api/auth/session", bearer, "a workspace there isn't"),
     ] {

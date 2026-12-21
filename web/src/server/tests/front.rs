@@ -264,7 +264,8 @@ pub(super) fn settings(dir: &Path) -> FrontSettings {
             NativeClients {
                 paths: vec!["/.well-known/t3/environment".into(), "/oauth/token".into()],
                 headers: vec!["authorization".into()],
-                query: vec!["wsTicket".into()],
+                query: vec!["wsTicket".into(), "token".into()],
+                signed_paths: vec!["/api/assets".into(), "/api/attachments/upload".into()],
                 desktop: Some(DesktopApp {
                     name: "T3 Code desktop".into(),
                     link: "t3code://pair?pairingUrl=@link@".into(),

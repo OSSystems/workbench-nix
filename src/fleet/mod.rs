@@ -306,6 +306,10 @@ pub struct NativeClients {
     /// Query parameters that carry it, as WebSocket upgrades do.
     #[serde(default)]
     pub query: Vec<String>,
+    /// Prefixes of signed URLs, whose path below carries it, as media
+    /// elements and uploads, which send no header, do.
+    #[serde(default)]
+    pub signed_paths: Vec<String>,
     /// Its desktop app, opened with a one-time link.
     #[serde(default)]
     pub desktop: Option<DesktopApp>,
@@ -332,6 +336,11 @@ impl NativeClients {
         }
         let (path, query) = uri.split_once('?').unwrap_or((uri, ""));
         self.paths.iter().any(|p| p == path)
+            || self.signed_paths.iter().any(|p| {
+                path.strip_prefix(p.as_str())
+                    .and_then(|rest| rest.strip_prefix('/'))
+                    .is_some_and(|rest| !rest.is_empty())
+            })
             || self.headers.iter().any(|h| has_header(h))
             || query.split('&').any(|kv| {
                 let (k, v) = kv.split_once('=').unwrap_or((kv, ""));
@@ -342,6 +351,12 @@ impl NativeClients {
     fn validate(&self, app: &str) -> anyhow::Result<()> {
         for p in &self.paths {
             ensure!(p.starts_with('/') && !p.contains(['?', '#', ' ']), "nativeClients.{app}: invalid path {p:?}");
+        }
+        for p in &self.signed_paths {
+            ensure!(
+                p.starts_with('/') && !p.ends_with('/') && !p.contains(['?', '#', ' ']),
+                "nativeClients.{app}: invalid signed path {p:?}"
+            );
         }
         for h in &self.headers {
             let token = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
@@ -646,7 +661,8 @@ pub(crate) mod tests {
                 "t3code": {
                     "paths": ["/.well-known/t3/environment", "/oauth/token"],
                     "headers": ["authorization"],
-                    "query": ["wsTicket"],
+                    "query": ["wsTicket", "token"],
+                    "signedPaths": ["/api/assets", "/api/attachments/upload"],
                     "desktop": { "name": "T3 Code desktop", "link": "t3code://pair?pairingUrl=@link@" }
                 }
             }
@@ -692,6 +708,7 @@ pub(crate) mod tests {
                 "paths": ["/.well-known/t3/environment", "/oauth/token"],
                 "headers": ["authorization"],
                 "query": ["wsTicket"],
+                "signedPaths": ["/api/assets", "/api/attachments/upload"],
                 "desktop": { "name": "T3 Code desktop", "link": "t3code://pair?pairingUrl=@link@" }
             }))
             .unwrap(),
@@ -709,6 +726,14 @@ pub(crate) mod tests {
                 && !t3.lets_through("GET", "/ws?wsTicket=", |_| false)
         );
         assert!(!t3.lets_through("GET", "/ws?xwsTicket=abc", |_| false));
+        assert!(
+            t3.lets_through("GET", "/api/assets/abc/a.png", |_| false)
+                && t3.lets_through("POST", "/api/attachments/upload/abc.sig", |_| false),
+            "a signed URL"
+        );
+        for path in ["/api/assets", "/api/assets/", "/api/assetsabc/a.png", "/api/attachments"] {
+            assert!(!t3.lets_through("GET", path, |_| false), "{path}: nothing signed");
+        }
         assert!(t3.lets_through("OPTIONS", "/api/x", |h| h == "access-control-request-method"), "a preflight");
         assert!(!t3.lets_through("OPTIONS", "/api/x", |_| false));
         assert_eq!(
@@ -721,6 +746,11 @@ pub(crate) mod tests {
         let mut odd = documented.clone();
         odd.native_clients.get_mut("t3code").unwrap().headers.push("Authorization".into());
         assert!(odd.validate().is_err(), "headers are lowercase");
+        for prefix in ["/", "/api/assets/", "api/assets"] {
+            let mut odd = documented.clone();
+            odd.native_clients.get_mut("t3code").unwrap().signed_paths.push(prefix.into());
+            assert!(odd.validate().is_err(), "{prefix}: a prefix, without a slash at its end");
+        }
         let mut odd = documented.clone();
         odd.native_clients.get_mut("t3code").unwrap().desktop.as_mut().unwrap().link = "javascript://x@link@".into();
         assert!(odd.validate().is_err());

@@ -68,13 +68,22 @@ let
     '';
     # Its desktop and phone apps pair with a one-time link, then send a
     # bearer token (or a DPoP-bound one), and a ticket for each WebSocket.
+    # Media, uploads and read-aloud audio carry their own, in signed URLs
+    # and `token`.
     nativeClients = {
       paths = [
         "/.well-known/t3/environment"
         "/oauth/token"
       ];
       headers = [ "authorization" ];
-      query = [ "wsTicket" ];
+      query = [
+        "wsTicket"
+        "token"
+      ];
+      signedPaths = [
+        "/api/assets"
+        "/api/attachments/upload"
+      ];
       desktop = {
         name = "T3 Code desktop";
         link = "t3code://pair?pairingUrl=@link@";
@@ -226,9 +235,9 @@ let
           clients, such as a desktop or phone app, which can't sign on.
           The front lets the requests the app checks itself through
           without single sign-on: those to `paths`, those with one of
-          `headers` or `query`, and CORS preflights. The app's own sign-in
-          is then all that guards them. Null for none: every request signs
-          on.
+          `headers` or `query`, those below one of `signedPaths`, and CORS
+          preflights. The app's own sign-in is then all that guards them.
+          Null for none: every request signs on.
         '';
         type = types.nullOr (
           types.submodule {
@@ -250,6 +259,12 @@ let
                 default = [ ];
                 example = [ "wsTicket" ];
                 description = "Query parameters that carry it, as WebSocket upgrades do.";
+              };
+              signedPaths = mkOption {
+                type = types.listOf types.str;
+                default = [ ];
+                example = [ "/api/assets" ];
+                description = "Prefixes of its signed URLs, whose path below carries it, as media elements and uploads, which send no header, do.";
               };
               desktop = mkOption {
                 default = null;

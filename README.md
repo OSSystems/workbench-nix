@@ -569,9 +569,9 @@ around `t3 auth pairing create`.
 
 T3 Code's desktop and phone apps reach it too, with nothing else to
 install. They can't use single sign-on, so the front lets through what
-T3 Code checks itself: its bearer tokens and WebSocket tickets, and the
-discovery and token exchange before them (see `nativeClients` below). In
-the web UI, the app's ⋯ menu has two entries:
+T3 Code checks itself: its bearer tokens, WebSocket tickets and signed
+URLs, and the discovery and token exchange before them (see
+`nativeClients` below). In the web UI, the app's ⋯ menu has two entries:
 
 - Open in T3 Code desktop hands the desktop app a fresh link.
 - Open on another device… shows a QR code for the phone to scan.
@@ -722,7 +722,9 @@ single sign-on, such as a desktop or phone app. Such an app says in
 `nativeClients` what those clients reach it with:
 
 - `paths` reached before there is a credential;
-- `headers` and `query` parameters that carry a credential.
+- `headers` and `query` parameters that carry a credential;
+- `signedPaths`, the prefixes of signed URLs, whose path below carries
+  one.
 
 The front lets those requests through without single sign-on, and the
 app's own sign-in is then all that guards them. `desktop` gives the web UI
@@ -733,7 +735,8 @@ for the hook's link. The module sets T3 Code's:
 services.workbench.fleet.apps.t3code.nativeClients = {
   paths = [ "/.well-known/t3/environment" "/oauth/token" ];
   headers = [ "authorization" ];
-  query = [ "wsTicket" ];
+  query = [ "wsTicket" "token" ];
+  signedPaths = [ "/api/assets" "/api/attachments/upload" ];
   desktop = { name = "T3 Code desktop"; link = "t3code://pair?pairingUrl=@link@"; };
 };
 ```

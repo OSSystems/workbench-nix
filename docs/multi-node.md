@@ -597,7 +597,8 @@ because the front gives the secrets and the host key at every start.
     "t3code": {
       "paths": ["/.well-known/t3/environment", "/oauth/token"],
       "headers": ["authorization"],
-      "query": ["wsTicket"],
+      "query": ["wsTicket", "token"],
+      "signedPaths": ["/api/assets", "/api/attachments/upload"],
       "desktop": { "name": "T3 Code desktop", "link": "t3code://pair?pairingUrl=@link@" }
     }
   }
