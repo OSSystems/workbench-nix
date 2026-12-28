@@ -251,11 +251,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1795283927,
-        "narHash": "sha256-kKIkd12VFogyvKhefm/hNrmsdBaNeNNFAVql8mqiUSU=",
+        "lastModified": 1798480230,
+        "narHash": "sha256-TH7HsmapSo59AjxgbFgnPvUOJB6PP2hEfRVyLuo7gTk=",
         "owner": "OSSystems",
         "repo": "vmkit-nix",
-        "rev": "91c2cb19abba54c8c79a5e2da5475ab4feec5ee2",
+        "rev": "c1e4fafae4c9b0755dd0dbad8ed9481fe4e8a99d",
         "type": "github"
       },
       "original": {
