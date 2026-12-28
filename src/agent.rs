@@ -39,6 +39,8 @@ const HOOK_TIMEOUT: Duration = Duration::from_secs(60);
 const MAX_OUTPUT: u64 = 64 << 10;
 /// How often the guest reports its memory.
 const STATS_EVERY: Duration = Duration::from_secs(2);
+/// How long a guest shows its panic on the console before it reboots.
+const PANIC_REBOOT_SECS: &str = "10";
 /// How long the agent waits for the owner's account, which a NixOS guest
 /// makes as it boots, before it starts the apps without it.
 const OWNER_WAIT: Duration = Duration::from_secs(300);
@@ -80,7 +82,7 @@ impl Reply {
 pub async fn run(config_path: &Path, git_port: u16) -> anyhow::Result<()> {
     let raw = hostutil::read_bounded(config_path, 1 << 20).with_context(|| config_path.display().to_string())?;
     let gc: GuestConfig = serde_json::from_slice(&raw).context("workspace.json")?;
-    configure_hotplug();
+    configure_kernel(Path::new("/"));
     if let Err(e) = root_shared(Path::new(GUEST_CONFIG), Path::new(GC_ROOTS)) {
         eprintln!("rooting the agent and the apps: {e}");
     }
@@ -262,11 +264,24 @@ pub(crate) fn app_unit_argv(gc: &GuestConfig, app: &GuestApp, owner: &Owner) -> 
     argv
 }
 
-/// Onlines memory the host plugs as movable, so it can be unplugged again.
-fn configure_hotplug() {
-    let path = "/sys/devices/system/memory/auto_online_blocks";
-    if let Err(e) = std::fs::write(path, "online_movable") {
-        eprintln!("{path}: {e}");
+/// Sets up the kernel under `root` for memory the host plugs, and for a
+/// panic. Plugged memory goes to the movable zone, which can be unplugged
+/// again, up to three times what the kernel itself has: all of it there
+/// would leave the kernel only the boot memory, which the plugged
+/// memory's page structs fill. A panic reboots, unless the owner set
+/// `kernel.panic`: the VM would hang, and still look like it runs.
+fn configure_kernel(root: &Path) {
+    let write = |path: &str, value: &str| {
+        if let Err(e) = fs::write(root.join(path), value) {
+            eprintln!("/{path}: {e}");
+        }
+    };
+    // The policy first: it decides the zone of what `online` onlines.
+    write("sys/module/memory_hotplug/parameters/online_policy", "auto-movable");
+    write("sys/devices/system/memory/auto_online_blocks", "online");
+    let panic = "proc/sys/kernel/panic";
+    if fs::read_to_string(root.join(panic)).is_ok_and(|v| v.trim() == "0") {
+        write(panic, PANIC_REBOOT_SECS);
     }
 }
 
@@ -488,6 +503,30 @@ mod tests {
     use std::path::PathBuf;
     use tokio::io::{AsyncBufReadExt, AsyncReadExt};
     use tokio::net::UnixListener;
+
+    /// The kernel gets its share of plugged memory, and reboots after a
+    /// panic unless the owner said otherwise.
+    #[test]
+    fn kernel_settings() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = |p: &str| tmp.path().join(p);
+        let (policy, online, panic) = (
+            file("sys/module/memory_hotplug/parameters/online_policy"),
+            file("sys/devices/system/memory/auto_online_blocks"),
+            file("proc/sys/kernel/panic"),
+        );
+        for (path, value) in [(&policy, "contig-zones\n"), (&online, "offline\n"), (&panic, "0\n")] {
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, value).unwrap();
+        }
+        configure_kernel(tmp.path());
+        let read = |p: &PathBuf| fs::read_to_string(p).unwrap();
+        assert_eq!((read(&policy).as_str(), read(&online).as_str()), ("auto-movable", "online"));
+        assert_eq!(read(&panic), "10");
+        fs::write(&panic, "-1\n").unwrap();
+        configure_kernel(tmp.path());
+        assert_eq!(read(&panic), "-1\n", "the owner's");
+    }
 
     /// The agent roots itself in a guest's own store, and only there.
     #[test]
