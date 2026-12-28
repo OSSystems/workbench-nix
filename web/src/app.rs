@@ -68,6 +68,7 @@ pub fn App() -> impl IntoView {
                 <Route path=path!("/new") view=NewPage ssr=SsrMode::Async />
                 <Route path=path!("/w/:ws/console") view=ConsolePage ssr=SsrMode::Async />
                 <Route path=path!("/w/:ws/open/:app") view=OpenPage ssr=SsrMode::Async />
+                <Route path=path!("/w/:ws/connect") view=ConnectPage ssr=SsrMode::Async />
                 <Route path=path!("/w/:ws/connect/:app") view=ConnectPage ssr=SsrMode::Async />
                 <Route path=path!("/devices") view=DevicesPage ssr=SsrMode::Async />
                 <Route path=path!("/forges") view=ForgesPage ssr=SsrMode::Async />
@@ -937,7 +938,7 @@ fn Peek(snap: RwSignal<Snapshot>, list: Memo<List>, name: String) -> impl IntoVi
             return Some(
                 view! {
                     {apps}
-                    <div class="stack">{off("Console")} {off("Restart…")}</div>
+                    <div class="stack">{off("Console")} {owns.then(|| off("SSH…"))} {off("Restart…")}</div>
                     <div class="foot">{off("Stop…")} {destroy}</div>
                 }
                 .into_any(),
@@ -957,6 +958,14 @@ fn Peek(snap: RwSignal<Snapshot>, list: Memo<List>, name: String) -> impl IntoVi
                 <a class="btn" href=format!("/w/{name}/console") rel="external" data-key="c">
                     <span><Icon d=ICON_CONSOLE /> "Console"</span>
                     <kbd>"C"</kbd>
+                </a>
+            }
+        });
+        // Only its owner's: SSH signs in as them.
+        let ssh = owns.then(|| {
+            view! {
+                <a class="btn" href=format!("/w/{name}/connect") rel="external">
+                    <span><Icon d=ICON_TERMINAL /> "SSH…"</span>
                 </a>
             }
         });
@@ -1005,7 +1014,7 @@ fn Peek(snap: RwSignal<Snapshot>, list: Memo<List>, name: String) -> impl IntoVi
         Some(
             view! {
                 {apps}
-                <div class="stack">{start} {console} {restart}</div>
+                <div class="stack">{start} {console} {ssh} {restart}</div>
                 {foot}
             }
             .into_any(),
@@ -2326,11 +2335,11 @@ fn OpenBody(ws: Workspace, app: App, error: String, detail: String, forges: Vec<
     }
 }
 
-/// The Connect page of an app without an address, at
-/// `/w/<ws>/connect/<app>`: the command that sets a computer up, with a
-/// fresh code, then how to reach the app from it, and the viewer's
-/// devices. A GET makes a code, which nothing spends until a computer
-/// trades it.
+/// The Connect page of a workspace, at `/w/<ws>/connect`, or of its app
+/// without an address, at `/w/<ws>/connect/<app>`: the command that sets
+/// a computer up, with a fresh code, then how to reach either from it, and
+/// the viewer's devices. A GET makes a code, which nothing spends until a
+/// computer trades it.
 #[component]
 fn ConnectPage() -> impl IntoView {
     let params = use_params_map();
@@ -2344,8 +2353,11 @@ fn ConnectPage() -> impl IntoView {
                 let (name, id) = (name.clone(), id.clone());
                 Suspend::new(async move {
                     match data.await {
+                        Ok((snap, c)) if id.is_empty() => {
+                            view! { <ConnectBody viewer=snap.viewer name app=None c /> }.into_any()
+                        }
                         Ok((snap, c)) => match snap.find(&name).and_then(|r| r.ws.app(&id)).cloned() {
-                            Some(app) => view! { <ConnectBody viewer=snap.viewer name app c /> }.into_any(),
+                            Some(app) => view! { <ConnectBody viewer=snap.viewer name app=Some(app) c /> }.into_any(),
                             None => view! { <NoTerminalApp name /> }.into_any(),
                         },
                         Err(e) if e.to_string().contains("isn't yours") => view! { <Forbidden viewer=None /> }.into_any(),
@@ -2376,14 +2388,15 @@ fn NoTerminalApp(name: String) -> impl IntoView {
     }
 }
 
-/// The Connect page of `app`, of the workspace `name`.
+/// The Connect page of `app`, of the workspace `name`, or of its SSH
+/// server without one.
 #[component]
-fn ConnectBody(viewer: Viewer, name: String, app: App, c: ConnectView) -> impl IntoView {
+fn ConnectBody(viewer: Viewer, name: String, app: Option<App>, c: ConnectView) -> impl IntoView {
     let install = c.install();
-    let steps =
-        if app.connect.is_empty() { vec!["In a terminal: `ssh @host@`".to_owned()] } else { app.connect.clone() };
+    let (what, id, steps) = app.map_or_else(|| ("SSH".to_owned(), None, vec![]), |a| (a.name, Some(a.id), a.connect));
+    let steps = if steps.is_empty() { vec!["In a terminal: `ssh @host@`".to_owned()] } else { steps };
     let mut steps = steps.iter().map(|s| connect_step(s, &c.host));
-    let an = app.name.clone();
+    let an = if id.is_some() { what.clone() } else { name.clone() };
     let first = steps.next().unwrap_or_default();
     let first = match copyable_step(&first) {
         Some((lead, text)) => view! {
@@ -2433,15 +2446,19 @@ fn ConnectBody(viewer: Viewer, name: String, app: App, c: ConnectView) -> impl I
         }
         .into_any()
     };
-    let here = format!("/w/{name}/connect/{}", app.id);
+    let title = match &id {
+        Some(_) => format!("Connect to {what} · workbench"),
+        None => format!("Connect to {name} · workbench"),
+    };
+    let here = id.map_or_else(|| format!("/w/{name}/connect"), |id| format!("/w/{name}/connect/{id}"));
     view! {
-        <Title text=format!("Connect to {} · workbench", app.name) />
+        <Title text=title />
         <div class="app">
             <Top viewer />
             <main class="solo">
                 <div class="card wide">
                     <a class="back" href=format!("/?w={name}")><Icon d=ICON_BACK />"Workspaces"</a>
-                    <h1>{app.name.clone()} " " <span class="ws mono">{name.clone()}</span></h1>
+                    <h1>{what} " " <span class="ws mono">{name.clone()}</span></h1>
                     {steps}
                     <section class="devsec">
                         <h3 class="label">"Your devices"</h3>
@@ -2557,7 +2574,7 @@ fn DevicesPage() -> impl IntoView {
                                         {format!("Each works for {DEVICE_DAYS} days, as long as you sign in here at least every {GROUPS_DAYS} days.")}
                                     </p>
                                     <DeviceList devices back="/devices".to_owned() />
-                                    <p class="small">"Add a computer from a terminal app's Connect page."</p>
+                                    <p class="small">"Add a computer from SSH… on your workspace."</p>
                                     <div class="acts"><a class="btn q" href="/">"Back to workspaces"</a></div>
                                 </div>
                             </main>

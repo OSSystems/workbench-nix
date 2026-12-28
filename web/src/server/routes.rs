@@ -113,13 +113,13 @@ async fn guard(State(state): State<AppState>, mut req: Request, next: Next) -> R
     res
 }
 
-/// Whether a GET of `path` makes a pairing code: the Connect page, and
+/// Whether a GET of `path` makes a pairing code: the Connect pages, and
 /// the server function behind it.
 fn makes_code(path: &str) -> bool {
     path == "/api/connect"
-        || path
-            .strip_prefix("/w/")
-            .is_some_and(|rest| matches!(rest.split('/').collect::<Vec<_>>()[..], [_, "connect", _]))
+        || path.strip_prefix("/w/").is_some_and(|rest| {
+            matches!(rest.trim_end_matches('/').split('/').collect::<Vec<_>>()[..], [_, "connect"] | [_, "connect", _])
+        })
 }
 
 /// Whether a request comes from the UI's own pages, or is a person

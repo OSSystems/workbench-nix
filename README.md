@@ -681,8 +681,9 @@ versions.
 People reach a workspace's SSH server from their own computer. They
 register no key and need no port but the host's HTTPS.
 
-1. A workspace's Connect… page, behind single sign-on, shows a command with
-   a code. The code works once, for 10 minutes, for the person signed in:
+1. **SSH…** on a workspace's panel, behind single sign-on, shows a command
+   with a code. The code works once, for 10 minutes, for the person signed
+   in:
 
    ```sh
    curl -fsSL https://<domain>/connect/install.sh | sh -s -- <code>
