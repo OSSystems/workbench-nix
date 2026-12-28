@@ -1036,6 +1036,38 @@ async fn connect_codes_for_the_owner_only() {
     assert!(s.devices.pair(&kept, "laptop").is_ok(), "none of the refused made a code that pushed it out");
 }
 
+/// Every workspace has a Connect page for its SSH server, whatever its
+/// apps, guarded as an app's is.
+#[tokio::test]
+async fn connect_over_ssh_without_a_terminal_app() {
+    let _turn = TURN.lock().await;
+    let s = state(Fake::default());
+    let link = r#"href="/w/alice/connect""#;
+    let (_, _, panel) = send(ui(&s), get("/?w=alice", "alice")).await;
+    assert!(panel.contains(link) && panel.contains("SSH…"), "{panel}");
+    let (_, _, panel) = send(ui(&s), get("/?w=alice", "carol")).await;
+    assert!(!panel.contains(link), "an admin can't sign in as alice: {panel}");
+
+    let (code, h, body) = send(ui(&s), get("/w/alice/connect", "alice")).await;
+    assert_eq!(code, StatusCode::OK, "{body}");
+    assert_eq!(h[header::CACHE_CONTROL], "no-store");
+    assert!(body.contains("sh -s -- wbp-") && body.contains("<code>ssh alice.ws.test</code>"), "{body}");
+    assert!(body.contains("Reach alice"), "{body}");
+    for who in ["bob", "carol"] {
+        assert_eq!(send(ui(&s), get("/w/alice/connect", who)).await.0, StatusCode::FORBIDDEN, "{who}");
+    }
+
+    let kept = s.devices.make_code("alice", &[]).unwrap();
+    for path in ["/w/alice/connect", "/w/alice/connect/", "/api/connect?ws=alice"] {
+        let mut req = get(path, "alice");
+        for (k, v) in [("sec-fetch-site", "same-site"), ("sec-fetch-mode", "no-cors"), ("sec-fetch-dest", "image")] {
+            req.headers_mut().insert(k, v.parse().unwrap());
+        }
+        assert_eq!(send(ui(&s), req).await.0, StatusCode::FORBIDDEN, "{path} from a workspace's page");
+    }
+    assert!(s.devices.pair(&kept, "laptop").is_ok());
+}
+
 fn json_post(path: &str, bearer: Option<&str>, body: &serde_json::Value) -> Request<Body> {
     let mut req = Request::post(path).header(header::CONTENT_TYPE, "application/json");
     if let Some(b) = bearer {

@@ -431,6 +431,7 @@ workspace's host.
 https://<domain>/                    Workspaces
 https://<domain>/?w=<ws>             Workspaces, with <ws> in the side panel
 https://<domain>/w/<ws>/open/<app>   Open <app> of <ws>
+https://<domain>/w/<ws>/connect         Connect to <ws> over SSH, from a terminal
 https://<domain>/w/<ws>/connect/<app>   Connect to <app> of <ws>, from a terminal
 https://<domain>/devices             The person's devices
 https://<domain>/forges              The person's Git accounts
@@ -722,6 +723,10 @@ For an app without an address, the owner sees the way back, under
    A first step that ends in its one command shows it in a box with
    **Copy**. The rest are text.
 3. **Your devices**, as on `/devices`, each with **Revoke**.
+
+`/w/<ws>/connect` is the same page for the workspace itself, whatever its
+apps: its step is `ssh <ws>.<domain>`. The owner's panel leads to it with
+**SSH…**.
 
 Once the viewer has a computer set up, reaching the app comes first.
 Setting another one up folds under **Another computer?**.
@@ -1092,6 +1097,7 @@ when loaded.
 | `GET` | `/w/<ws>/move` | the Move page, admins |
 | `POST` | `/api/move` | server function, admins: `ws`, `node`; `303` to `/host`, or to `/w/<ws>/move?error=<why>` |
 | `GET` | `/denied` | the page nginx shows at an app's address it refused |
+| `GET` | `/w/<ws>/connect` | the Connect page of the workspace's SSH server, its owner's |
 | `GET` | `/w/<ws>/connect/<app>` | the Connect page of an app without an address, its owner's |
 | `GET` | `/api/connect` | server function: `ws`, `app`; a new code and the viewer's devices |
 | `GET` | `/devices` | the viewer's devices |
