@@ -235,7 +235,8 @@ secrets directories and stop markers stay where they are.
   Only the front and the guest's node reach a guest's port 22.
 - Memory. Workspaces boot with `fleet.memory.bootMiB` and grow through
   virtio-mem up to `fleet.memory.maxGiB` under pressure, with free page
-  reporting. `auto`, there or in one workspace's `memory.maxGiB`, means the
+  reporting. The guest's kernel keeps a quarter of what a workspace grows
+  by for itself, which may not all come back to the node before a restart. `auto`, there or in one workspace's `memory.maxGiB`, means the
   node's memory, read at every start. Growth still stops short of the
   node's `memory.reservePercent`, so a ceiling in GiB is what keeps one
   workspace from taking what the others would grow into. Where

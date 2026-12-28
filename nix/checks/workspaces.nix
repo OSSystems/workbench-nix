@@ -871,6 +871,15 @@ pkgs.testers.runNixOSTest {
             timeout=120,
         )
 
+    with subtest("the kernel gets a share of the memory a workspace grows by"):
+        zones = guest("alice", "cat /proc/zoneinfo")
+        present = {"kernel": 0, "Movable": 0}
+        for zone, pages in re.findall(r"zone +(\w+)\n(?:.*\n)*? +present +(\d+)", zones):
+            present["Movable" if zone == "Movable" else "kernel"] += int(pages)
+        assert 0 < present["Movable"] <= 3.1 * present["kernel"], present
+        assert guest("alice", "cat /sys/module/memory_hotplug/parameters/online_policy").strip() == "auto-movable"
+        assert guest("alice", "cat /proc/sys/kernel/panic").strip() == "10"
+
     with subtest("auto is the host's memory, as a start reads it"):
         kib = int(host.succeed("awk '/^MemTotal:/ { print $2 }' /proc/meminfo"))
         mib = kib // 1024 // 128 * 128
