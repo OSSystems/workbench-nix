@@ -1075,10 +1075,19 @@ pub(crate) mod tests {
         assert!(refreshed(&gone, &c).unwrap().apps.is_empty(), "an app no longer offered goes");
     }
 
-    fn script(dir: &Path, name: &str, out: &str, code: i32) -> String {
+    /// A script that prints `out` and exits with `code`. A child writes it:
+    /// a descriptor this process held open to write it, inherited by a
+    /// command another test forks meanwhile, would make running the script
+    /// fail with ETXTBSY.
+    pub(crate) fn script(dir: &Path, name: &str, out: &str, code: i32) -> String {
         let path = dir.join(name);
-        fs::write(&path, format!("#!/bin/sh\necho '{out}'\nexit {code}\n")).unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        let written = std::process::Command::new("sh")
+            .args(["-c", r#"printf '%s' "$1" > "$2" && chmod 755 "$2""#, "sh"])
+            .arg(format!("#!/bin/sh\necho '{out}'\nexit {code}\n"))
+            .arg(&path)
+            .status()
+            .unwrap();
+        assert!(written.success(), "writing {}", path.display());
         path.display().to_string()
     }
 
