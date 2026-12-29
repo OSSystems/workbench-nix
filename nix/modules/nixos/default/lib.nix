@@ -193,6 +193,13 @@ rec {
         cp $policyPath $out/t3code-policy.json
         ${lib.optionalString (fleet.package != null) ''
           HOME=$TMPDIR ${lib.getExe' fleet.package "t3"} policy check $out/t3code-policy.json >/dev/null
+          # The package is the host's to pick: one that ignores the policy caps
+          # agents at the RAM of the moment, and nothing else says so.
+          grep t3code ${pkgs.closureInfo { rootPaths = [ fleet.package ]; }}/store-paths \
+            | xargs grep -rqF T3CODE_AGENT_SLICE_MEMORY_POLICY || {
+            echo "workbench: ${fleet.package.name} ignores T3CODE_AGENT_SLICE_MEMORY_POLICY, so it would kill agents for memory their VM can still grow by. Use t3code-nix's, with its patch for it." >&2
+            exit 1
+          }
         ''}
       '';
 

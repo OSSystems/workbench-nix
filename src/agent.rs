@@ -83,6 +83,9 @@ pub async fn run(config_path: &Path, git_port: u16) -> anyhow::Result<()> {
     let raw = hostutil::read_bounded(config_path, 1 << 20).with_context(|| config_path.display().to_string())?;
     let gc: GuestConfig = serde_json::from_slice(&raw).context("workspace.json")?;
     configure_kernel(Path::new("/"));
+    if let Err(e) = uncap_agents(Path::new("/")) {
+        eprintln!("leaving the agents' memory to the VM: {e}");
+    }
     if let Err(e) = root_shared(Path::new(GUEST_CONFIG), Path::new(GC_ROOTS)) {
         eprintln!("rooting the agent and the apps: {e}");
     }
@@ -283,6 +286,16 @@ fn configure_kernel(root: &Path) {
     if fs::read_to_string(root.join(panic)).is_ok_and(|v| v.trim() == "0") {
         write(panic, PANIC_REBOOT_SECS);
     }
+}
+
+/// Says in systemd's own terms that T3 Code's agents have no memory limit
+/// but the VM's, which grows. T3 Code overwrites it, so for now it is
+/// `T3CODE_AGENT_SLICE_MEMORY_POLICY` that counts; pingdotgg/t3code#56742
+/// has it keep what a drop-in sets.
+fn uncap_agents(root: &Path) -> io::Result<()> {
+    let dir = root.join("run/systemd/user/app-t3code-agents.slice.d");
+    fs::create_dir_all(&dir)?;
+    fs::write(dir.join("workbench.conf"), "[Slice]\nMemoryHigh=infinity\nMemoryMax=infinity\n")
 }
 
 /// Relays each connection on `listener` to one `dial` opens, both ways:
