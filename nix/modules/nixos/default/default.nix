@@ -82,7 +82,6 @@ in
                   with agents;
                   [
                     claude-code
-                    cursor-agent
                     grok
                     opencode
                   ]
