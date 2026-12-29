@@ -14,6 +14,7 @@ use crate::fleet::fake::{FakeNode, fleet};
 use crate::fleet::front::Fleet;
 use crate::fleet::registry::tests::record;
 use crate::fleet::tests::front_settings;
+use crate::self_service::tests::script;
 use crate::self_service::{Refused, left_marker};
 
 struct Setup {
@@ -21,22 +22,6 @@ struct Setup {
     a: Arc<FakeNode>,
     b: Arc<FakeNode>,
     f: Fleet,
-}
-
-/// A script that prints `out` and exits with `code`. A child writes it:
-/// a descriptor this process held open to write it, inherited by a
-/// command another test forks meanwhile, would make running the script
-/// fail with ETXTBSY.
-fn script(dir: &Path, name: &str, out: &str, code: i32) -> String {
-    let path = dir.join(name);
-    let written = std::process::Command::new("sh")
-        .args(["-c", r#"printf '%s' "$1" > "$2" && chmod 755 "$2""#, "sh"])
-        .arg(format!("#!/bin/sh\necho '{out}'\nexit {code}\n"))
-        .arg(&path)
-        .status()
-        .unwrap();
-    assert!(written.success(), "writing {}", path.display());
-    path.display().to_string()
 }
 
 /// Node a has 10 GiB free, b 30.
