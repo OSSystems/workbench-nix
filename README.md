@@ -582,7 +582,8 @@ agent starts. A workspace boots with its boot memory and grows on demand up
 to its maximum, so that cap would stop agents long before the VM's own
 limit. The app therefore runs with
 `T3CODE_AGENT_SLICE_MEMORY_POLICY=host-managed`, one of t3code-nix's
-patches, and the VM's maximum is the only cap.
+patches, and the VM's maximum is the only cap. A T3 Code package that
+ignores it doesn't build into a workspace.
 
 #### Each thread its own packages
 

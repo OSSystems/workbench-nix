@@ -880,6 +880,15 @@ pkgs.testers.runNixOSTest {
         assert guest("alice", "cat /sys/module/memory_hotplug/parameters/online_policy").strip() == "auto-movable"
         assert guest("alice", "cat /proc/sys/kernel/panic").strip() == "10"
 
+    with subtest("T3 Code leaves its agents' memory to the VM, which grows"):
+        user = "XDG_RUNTIME_DIR=/run/user/$(id -u) systemctl --user"
+        # It manages the slices, or having no cap would say nothing.
+        guest("alice", f"timeout 60 sh -c 'until {user} show -P CPUWeight app-t3code.slice | grep -qx 10; do sleep 1; done'")
+        for cap in ("MemoryMax", "MemoryHigh"):
+            assert guest("alice", f"{user} show -P {cap} app-t3code-agents.slice").strip() == "infinity", cap
+        # What T3 Code will go by, once it keeps the limits a drop-in sets.
+        assert "/workbench.conf" in guest("alice", f"{user} show -P DropInPaths app-t3code-agents.slice")
+
     with subtest("auto is the host's memory, as a start reads it"):
         kib = int(host.succeed("awk '/^MemTotal:/ { print $2 }' /proc/meminfo"))
         mib = kib // 1024 // 128 * 128
