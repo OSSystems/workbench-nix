@@ -201,6 +201,10 @@ pkgs.testers.runNixOSTest {
         memorySize = 10240;
         cores = 4;
         diskSize = 40960;
+        # The store is an overlay here. Without this a directory can have the
+        # inode number of a file on another device; virtiofs shows the guest
+        # one device, and its cp takes the two for hard links.
+        fileSystems."/nix/store".options = [ "xino=on" ];
       };
       # 80 for what a proxy that terminates TLS forwards.
       networking.firewall.allowedTCPPorts = [

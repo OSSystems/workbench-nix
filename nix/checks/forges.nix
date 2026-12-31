@@ -187,6 +187,10 @@ pkgs.testers.runNixOSTest {
         memorySize = 6144;
         cores = 4;
         diskSize = 30720;
+        # The store is an overlay here. Without this a directory can have the
+        # inode number of a file on another device; virtiofs shows the guest
+        # one device, and its cp takes the two for hard links.
+        fileSystems."/nix/store".options = [ "xino=on" ];
       };
       environment.systemPackages = [
         pkgs.openssh
