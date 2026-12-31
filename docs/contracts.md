@@ -123,6 +123,7 @@ The guest keeps the rest:
 |---|---|
 | A thread's `upper` and `work` | `/var/lib/wb/threads/<thread>` |
 | A thread's root, mounted once a boot | `/run/wb/threads/<thread>` |
+| The mount namespace a thread's commands run in, pinned once a boot | `/run/wb/namespaces/<thread>` |
 | A base's copy | `/var/lib/wb/bases/<name>` |
 | A base, mounted | `/run/wb/bases/<name>` |
 | A project's layer: its `upper`, `setup` and `base` | `/var/lib/wb/layers/<key>` |
@@ -171,9 +172,18 @@ its project needs, such as `apt-get install` or a file in `/etc`:
 
 `wb-thread-exec` passes the caller's environment to its root half on a
 descriptor, because sudo would drop or rewrite some of it. The setup
-script goes on another. The root half
-then enters with `chroot` and `setpriv`: back to the caller's uid, gid and
-groups, in their directory, with `WB_THREAD` set to the thread.
+script goes on another. The root half then enters the thread's mount
+namespace with `nsenter` and goes back, with `setpriv`, to the caller's uid,
+gid and groups, in their directory, with `WB_THREAD` set to the thread.
+
+A thread has one mount namespace, whose `/` is the thread's root by
+`pivot_root`:
+
+- A command can make user namespaces, which Linux refuses in a `chroot`.
+  The sandboxes of browsers and `bwrap` need them.
+- What one entry mounts, the thread's other entries see, and the guest and
+  other threads don't. What the guest mounts under a directory it shares
+  shows in the thread.
 
 ## The agent
 
