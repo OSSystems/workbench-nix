@@ -475,20 +475,26 @@ fn virtiofsd_args(socket: &Path, dir: &Path) -> Vec<String> {
     args
 }
 
+/// The most request queues a disk gets, each a thread on the host.
+const MAX_DISK_QUEUES: u32 = 4;
+
 /// Boots the workspace from firmware with its disk, its tap, vsock, the
 /// shares and a serial console socket. Memory starts at the boot size and
 /// grows through virtio-mem.
 pub(crate) fn cloud_hypervisor_argv(c: &Config, host_cpus: u32) -> Vec<String> {
-    let cpus = u32::try_from(c.cpus).unwrap_or(0);
+    let cpus = match u32::try_from(c.cpus).unwrap_or(0) {
+        0 => host_cpus,
+        n => n.min(host_cpus),
+    };
     let path = |p: PathBuf| p.to_string_lossy().into_owned();
     Vm {
         binary: c.cloud_hypervisor.clone(),
         api_socket: path(c.api_socket()),
         firmware: c.firmware.clone(),
-        cpus: if cpus == 0 || cpus > host_cpus { host_cpus } else { cpus },
+        cpus,
         memory_mib: c.boot_mem_mib,
         hotplug_mib: (c.max_mem_mib() - c.boot_mem_mib).max(0),
-        disks: vec![Disk { path: path(c.disk()), ..Disk::default() }],
+        disks: vec![Disk { path: path(c.disk()), queues: cpus.min(MAX_DISK_QUEUES), ..Disk::default() }],
         nets: vec![Net { tap: c.tap.clone(), mac: c.mac.clone() }],
         vsock_cid: 3,
         vsock_socket: path(c.vsock()),
@@ -546,7 +552,7 @@ mod tests {
             ("--cpus", &["boot=16,max=16,nested=off"]),
             ("--memory", &["size=2048M,hotplug_method=virtio-mem,hotplug_size=14336M,shared=on"]),
             ("--balloon", &["free_page_reporting=on"]),
-            ("--disk", &["path=/var/lib/workbench/alice-dev/disk.raw,image_type=raw"]),
+            ("--disk", &["path=/var/lib/workbench/alice-dev/disk.raw,num_queues=4,image_type=raw"]),
             ("--net", &["tap=wb0ae8000a,mac=02:00:0a:e8:00:0a"]),
             ("--vsock", &["cid=3,socket=/run/workbench/alice-dev/vm/vsock.sock"]),
             ("--serial", &["socket=/run/workbench/alice-dev/vm/serial.sock"]),
@@ -576,6 +582,12 @@ mod tests {
             flag_values(&cloud_hypervisor_argv(&c, 16), "--cpus"),
             ["boot=16,max=16,nested=off"],
             "more vCPUs than host CPUs"
+        );
+        c.cpus = 2;
+        assert_eq!(
+            flag_values(&cloud_hypervisor_argv(&c, 16), "--disk"),
+            ["path=/var/lib/workbench/alice-dev/disk.raw,num_queues=2,image_type=raw"],
+            "a queue for each vCPU, up to 4"
         );
         c.max_mem = config::Ceiling::Size(c.boot_mem_mib);
         assert_eq!(flag_values(&cloud_hypervisor_argv(&c, 16), "--memory"), ["size=2048M,shared=on"]);

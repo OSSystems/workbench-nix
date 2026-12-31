@@ -201,6 +201,10 @@ pkgs.testers.runNixOSTest {
         memorySize = 10240;
         cores = 4;
         diskSize = 40960;
+        # The store is an overlay here. Without this a directory can have the
+        # inode number of a file on another device; virtiofs shows the guest
+        # one device, and its cp takes the two for hard links.
+        fileSystems."/nix/store".options = [ "xino=on" ];
       };
       # 80 for what a proxy that terminates TLS forwards.
       networking.firewall.allowedTCPPorts = [
@@ -484,6 +488,8 @@ pkgs.testers.runNixOSTest {
             host.wait_until_succeeds(f"ssh {ssh_opts} {ws['owner']}@{ws['ip']} true", timeout=900)
             release = guest(name, "cat /etc/os-release")
             assert "NixOS" in release, release
+            # Its disk has a queue for each of its 2 vCPUs.
+            assert guest(name, "ls /sys/block/vda/mq").split() == ["0", "1"]
             # The guest copies the app's closure first.
             units = " ".join(f"workspace-app-{a}.service" for a in ${builtins.toJSON apps})
             guest(name, f"timeout 900 sh -c 'until systemctl is-active {units} workspace-agent.service; do sleep 5; done'")
