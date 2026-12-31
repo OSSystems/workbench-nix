@@ -96,6 +96,7 @@ pkgs.testers.runNixOSTest {
             pkgs.bubblewrap
             # The base has no mount.
             pkgs.util-linux
+            pkgs.strace
           ];
         };
       };
@@ -140,6 +141,15 @@ pkgs.testers.runNixOSTest {
         # In one root, they would.
         thread("a", f"! sudo dpkg -i {debs}/b.deb")
         guest("test ! -e /usr/share/wb-probe")
+
+    with subtest("dpkg flushes no file it installs, as the base asks"):
+        def flushed(option=""):
+            trace = "${lib.getExe pkgs.strace} -f -y -e trace=fsync,fdatasync -o /tmp/dpkg.trace"
+            thread("a", f"sudo {trace} dpkg {option} -i {debs}/a.deb && sudo chmod a+r /tmp/dpkg.trace")
+            return thread("a", "grep -c /usr/share/wb-probe/ /tmp/dpkg.trace || true").strip() != "0"
+
+        assert flushed("--no-force-unsafe-io")
+        assert not flushed()
 
     with subtest("a thread's command runs as its caller, where they are, with their environment"):
         probe = "id -u; id -g; pwd; printf '%s\\n' \"$FOO\"; printenv T3CODE_THREAD_ID; cat /proc/self/cgroup"

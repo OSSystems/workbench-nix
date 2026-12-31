@@ -601,6 +601,10 @@ and `/run/workspace`. What a thread installs is its own; what it writes in
 the owner's home is everyone's. Programs that sandbox with user namespaces,
 such as Chromium and `bwrap`, can do so in a thread.
 
+The base sets dpkg's `force-unsafe-io`, so an install waits for the disk far
+less. If the VM loses power during one or soon after, the packages it
+installed can be damaged, in that thread only.
+
 A project can prepare its threads' system once: a `.workbench/setup` in its
 repository runs on the base the first time a thread starts there, and its
 next threads start on what it installed. See
