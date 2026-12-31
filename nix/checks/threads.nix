@@ -52,6 +52,10 @@ pkgs.testers.runNixOSTest {
       memorySize = 6144;
       cores = 4;
       diskSize = 30720;
+      # The store is an overlay here. Without this a directory can have the
+      # inode number of a file on another device; virtiofs shows the guest
+      # one device, and its cp takes the two for hard links.
+      fileSystems."/nix/store".options = [ "xino=on" ];
     };
     environment.systemPackages = [ pkgs.openssh ];
 
@@ -87,7 +91,12 @@ pkgs.testers.runNixOSTest {
           diskGiB = 16;
           cpus = 2;
           sshAuthorizedKeys = [ (builtins.readFile "${sshKey}/id.pub") ];
-          extraPackages = [ debs ];
+          extraPackages = [
+            debs
+            pkgs.bubblewrap
+            # The base has no mount.
+            pkgs.util-linux
+          ];
         };
       };
     };
@@ -148,6 +157,30 @@ pkgs.testers.runNixOSTest {
         # The base's accounts stay, for the packages that chown to them.
         thread("a", "getent passwd _apt && getent group adm")
         thread("a", "sudo -n true && test -x /usr/sbin/policy-rc.d && test ! -e /etc/NIXOS")
+
+    with subtest("a thread's commands can sandbox, in a mount namespace all its entries share"):
+        assert thread("a", "unshare --user --map-root-user id -u").strip() == "0"
+        bwrap = "${lib.getExe pkgs.bubblewrap} --unshare-all --ro-bind / / --proc /proc --dev /dev"
+        assert thread("a", f"{bwrap} cat /usr/share/wb-probe/which").strip() == "a"
+        thread("a", "sudo ${pkgs.util-linux}/bin/mount -t tmpfs tmpfs /mnt && sudo touch /mnt/a")
+        thread("a", "test -e /mnt/a")
+        thread("b", "test ! -e /mnt/a")
+        guest("test ! -e /mnt/a")
+        # Its / is its root, with none of the guest's mounts under it.
+        assert thread("a", "findmnt -n -o FSTYPE /").strip() == "overlay"
+        thread("a", "! findmnt -rno TARGET | grep ^/run/wb")
+        guest("mountpoint -q /run/wb/threads/a && test -e /etc/NIXOS")
+        # What the guest mounts later shows, as it did.
+        guest("mkdir ~/later && sudo mount -t tmpfs tmpfs ~/later && sudo touch ~/later/x")
+        thread("a", "test -e ~/later/x")
+        guest("sudo umount ~/later && rmdir ~/later")
+        # Mounted by a wb-thread-exec from before namespaces.
+        guest("sudo umount /run/wb/namespaces/a")
+        assert thread("a", "cat /usr/share/wb-probe/which").strip() == "a"
+        guest(
+            f"{{ T3CODE_THREAD_ID=n3 {exec_} true & p1=$!; T3CODE_THREAD_ID=n4 {exec_} true & p2=$!;"
+            f" T3CODE_THREAD_ID=n3 {exec_} true & p3=$!; }} && wait $p1 && wait $p2 && wait $p3"
+        )
 
     with subtest("without a thread, a command runs as it is"):
         guest(f"{exec_} test -e /etc/NIXOS")

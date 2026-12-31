@@ -78,6 +78,7 @@ umask 022
 dir=$state/threads/$id
 root=$run/threads/$id
 ready=$run/threads/$id.ready
+ns=$run/namespaces/$id
 layers=$state/layers
 
 # T3 says nothing when it deletes a thread: one not entered for 30 days,
@@ -280,6 +281,36 @@ setup() {
   fi
 }
 
+# Pins the mount namespace the thread's commands run in, with ROOT as its
+# /: Linux gives no user namespace, which browsers and bwrap sandbox with,
+# to a process in a chroot. One for the thread, not for each entry: what
+# one mounts, the next sees.
+namespace() {
+  local pins
+  exec {pins}<"$run/namespaces"
+  flock "$pins"
+  if ! mountpoint -q "$run/namespaces"; then
+    mount --bind "$run/namespaces" "$run/namespaces"
+  fi
+  # Linux pins no namespace on a shared mount.
+  mount --make-private "$run/namespaces"
+  exec {pins}<&-
+  # Pinned as .new until ROOT is its /: before, it is the guest's.
+  if pinned "$ns.new"; then
+    umount "$ns.new"
+  fi
+  touch "$ns" "$ns.new"
+  # A slave: the guest keeps the root this unmounts.
+  # shellcheck disable=SC2016
+  unshare --mount="$ns.new" --propagation slave \
+    "$BASH" -euc 'cd "$1"; pivot_root . .; umount -l .' - "$root"
+  mount --move "$ns.new" "$ns"
+}
+
+pinned() {
+  [ -e "$1" ] && [ "$(stat -f -c %T "$1")" = nsfs ]
+}
+
 # The base knows no one: the caller joins its accounts, with the groups of
 # theirs it has too, as the base's own tools add them, and sudo as root.
 # The guest's accounts would clash with the system ones of the base's
@@ -316,7 +347,7 @@ inroot() {
   chroot "$root" /usr/bin/env PATH=/usr/sbin:/usr/bin:/sbin:/bin "$@"
 }
 
-mkdir -p "$state/threads" "$state/bases" "$layers" "$run/threads" "$run/bases" "$run/layers"
+mkdir -p "$state/threads" "$state/bases" "$layers" "$run/threads" "$run/bases" "$run/layers" "$run/namespaces"
 chmod 0700 "$state"
 mkdir -p "$dir"
 exec {lock}<"$dir"
@@ -324,6 +355,10 @@ flock "$lock"
 if [ ! -e "$ready" ]; then
   setup
   touch "$ready"
+fi
+# Apart from ready: a wb-thread-exec from before namespaces made that too.
+if ! pinned "$ns"; then
+  namespace
 fi
 touch "$dir"
 exec {lock}<&-
@@ -346,5 +381,5 @@ for d in /usr/local/sbin /usr/local/bin /usr/sbin /usr/bin /sbin /bin; do
   case ":${path#PATH=}:" in *":$d:"*) ;; *) path+=":$d" ;; esac
 done
 vars+=("${path/#PATH=:/PATH=}")
-exec chroot "$root" setpriv --reuid="$SUDO_UID" --regid="$SUDO_GID" --init-groups -- \
+exec nsenter --mount="$ns" -- setpriv --reuid="$SUDO_UID" --regid="$SUDO_GID" --init-groups -- \
   env -i -C "$cwd" -- "${vars[@]}" PWD="$cwd" WB_THREAD="$id" "$@"

@@ -598,7 +598,8 @@ default the base is an Ubuntu 24.04 with apt, sudo, git, curl,
 build-essential and python3 that starts no service. The root shares the
 guest's `/home`, `/nix/store`, `/tmp`, `/proc`, `/sys`, `/dev`, `/run/user`
 and `/run/workspace`. What a thread installs is its own; what it writes in
-the owner's home is everyone's.
+the owner's home is everyone's. Programs that sandbox with user namespaces,
+such as Chromium and `bwrap`, can do so in a thread.
 
 A project can prepare its threads' system once: a `.workbench/setup` in its
 repository runs on the base the first time a thread starts there, and its
