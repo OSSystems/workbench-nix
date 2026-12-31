@@ -33,6 +33,9 @@ let
     postInstall = ''
       printf '#!/bin/sh\nexit 101\n' > /mnt/usr/sbin/policy-rc.d
       chmod 755 /mnt/usr/sbin/policy-rc.d
+      # Installs flush the disk far less. A power loss can damage what one
+      # installed, in its thread only.
+      echo force-unsafe-io > /mnt/etc/dpkg/dpkg.cfg.d/workbench
       cat > /mnt/etc/apt/sources.list.d/ubuntu.sources <<EOF
       Types: deb
       URIs: http://archive.ubuntu.com/ubuntu/

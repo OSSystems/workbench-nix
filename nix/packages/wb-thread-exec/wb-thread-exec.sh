@@ -204,6 +204,8 @@ layer() {
   rm -rf --one-file-system "$new/work"
   cp "$file" "$new/setup"
   echo "$pinned" >"$new/base"
+  # dpkg leaves its files to be flushed later; the layer is for good.
+  sync -f "$new"
   mv "$new" "$layers/$key"
   exec {lock}<&-
 }
