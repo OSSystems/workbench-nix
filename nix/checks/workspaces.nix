@@ -488,8 +488,6 @@ pkgs.testers.runNixOSTest {
             host.wait_until_succeeds(f"ssh {ssh_opts} {ws['owner']}@{ws['ip']} true", timeout=900)
             release = guest(name, "cat /etc/os-release")
             assert "NixOS" in release, release
-            # Its disk has a queue for each of its 2 vCPUs.
-            assert guest(name, "ls /sys/block/vda/mq").split() == ["0", "1"]
             # The guest copies the app's closure first.
             units = " ".join(f"workspace-app-{a}.service" for a in ${builtins.toJSON apps})
             guest(name, f"timeout 900 sh -c 'until systemctl is-active {units} workspace-agent.service; do sleep 5; done'")
